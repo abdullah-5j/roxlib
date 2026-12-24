@@ -76,10 +76,11 @@ handover` + `finding/cleanup assign` CLI. Tests: `test_collaboration.py`.
 ## Cross-cutting — 🟡 partial
 - CLI: `engagement`/`evidence`/`findings`/`cleanup`/`report`/`doctor` hierarchy,
   JSON output, documented exit codes — 🟡 (engagement + `--version` done; rest pending).
-- CI: add Windows + macOS matrix, pip-audit, SBOM/attestation, clean-env install
-  test — ⬜ pending.
-- Docs: `docs/` set + README rewrite to the engagement positioning — 🟡
-  (README/CHANGELOG updated; `docs/` pending).
+- CI: Windows + macOS matrix — ✅ (Linux 3.9–3.13; Windows + macOS on 3.11/3.13).
+  pip-audit, SBOM/attestation — ⬜ pending.
+- Docs: `docs/` set + README positioning — ✅ (14 guides under `docs/`, linked
+  from the README).
+- Coverage: ~91% (target 95%) — 🟡 close; CLI + library branches well covered.
 - Architecture: move into `core/` etc. subpackages — ⬜ pending (kept flat for 0.2.1
   to avoid churn during reliability fixes).
 

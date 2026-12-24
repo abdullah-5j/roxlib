@@ -218,6 +218,12 @@ rox cleanup assign ./phoenix <id> --to omar
 rox handover ./phoenix
 ```
 
+## Documentation
+
+Full guides live in [`docs/`](docs/README.md): getting started, architecture,
+authorization, engagement, evidence, cleanup, findings, reporting, collaboration,
+foresight, the CLI reference, privacy, migrations and troubleshooting.
+
 ## Install
 
 ```bash

@@ -312,9 +312,17 @@ def _cmd_engagement(args) -> int:
         eng.resume()
         print("[+] Engagement resumed.")
     elif args.engcmd == "verify":
-        ok = eng.verify()
-        print(f"operations ledger: {'INTACT' if ok else 'TAMPERED'}")
-        return 0 if ok else 1
+        # A brand-new engagement has no operations yet (MISSING/EMPTY) — that is
+        # not tampering. Only genuine corruption of recorded operations fails.
+        v = eng.verify_detailed()
+        state = v.state.value
+        label = {
+            "VERIFIED": "INTACT",
+            "EMPTY": "no operations recorded yet",
+            "MISSING": "no operations recorded yet",
+        }.get(state, f"PROBLEM ({state})")
+        print(f"operations ledger: {label} ({v.records} record(s))")
+        return 0 if state in ("VERIFIED", "EMPTY", "MISSING") else 1
     elif args.engcmd == "close":
         try:
             eng.close(force=args.force, reason=args.reason or None)

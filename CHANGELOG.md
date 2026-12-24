@@ -3,6 +3,22 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1] - 2026-12-25
+
+Documentation and test-coverage pass.
+
+### Added
+- A `docs/` guide set: getting-started, architecture, authorization, engagement,
+  evidence, cleanup, findings, reporting, collaboration, foresight, CLI reference,
+  privacy, migrations and troubleshooting.
+- Substantial CLI and library test coverage (overall coverage ~82% → ~91%).
+
+### Fixed
+- `rox engagement verify` no longer reports a brand-new engagement (no operations
+  recorded yet) as "TAMPERED". It now names the ledger state and treats an
+  absent/empty ledger as "no operations recorded yet" (exit 0); only genuine
+  corruption of recorded operations fails.
+
 ## [0.7.0] - 2026-12-25
 
 Phase 6 — **Collaboration / handover**: operator assignments and a handover
