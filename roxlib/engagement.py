@@ -185,6 +185,35 @@ class Engagement:
         """Record a retest result for a finding (updates status accordingly)."""
         return self.findings.retest(finding_id, outcome, **kwargs)
 
+    def report(self, *, fmt: str = "markdown", audience: str = "technical",
+               redact: bool = False) -> str:
+        """Render a deliverable from the engagement record.
+
+        ``fmt`` is one of json/markdown/html; ``audience`` is executive or
+        technical; ``redact`` runs free-text through the secret/PII redactor.
+        Returns the rendered text (nothing is written or logged).
+        """
+        from .reporting import render_report
+        return render_report(self, fmt=fmt, audience=audience, redact=redact)
+
+    def export_report(self, path: str, *, fmt: Optional[str] = None,
+                      audience: str = "technical", redact: bool = False) -> str:
+        """Render a report and write it to ``path`` (format inferred from the
+        extension if ``fmt`` is omitted); records the export in the ledger."""
+        if fmt is None:
+            ext = Path(path).suffix.lower()
+            fmt = {".json": "json", ".md": "markdown", ".markdown": "markdown",
+                   ".html": "html", ".htm": "html"}.get(ext, "markdown")
+        text = self.report(fmt=fmt, audience=audience, redact=redact)
+        out = Path(path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8")
+        self.ledger.record_event(
+            action="report_exported",
+            note=f"{audience} {fmt}{' redacted' if redact else ''} -> {out.name}",
+        )
+        return str(out)
+
     def register_cleanup(self, description: str, **kwargs: Any) -> "CleanupItem":
         """Register a temporary change that must be reversed before closure."""
         kwargs.setdefault("owner", self.operator)

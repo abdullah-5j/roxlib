@@ -3,6 +3,24 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-25
+
+Phase 5 — **Reporting**: client-ready deliverables from the engagement record.
+
+### Added
+- `roxlib.reporting` subsystem and `eng.report(...)` / `eng.export_report(...)`.
+- **Two audiences**: `executive` (posture at a glance — engagement meta, severity
+  counts, critical/high findings, cleanup closure state; no hashes or raw detail)
+  and `technical` (the full record — every finding with detail and evidence links,
+  the evidence inventory, cleanup items, authorization, and ledger integrity).
+- **Three formats**: `json`, `markdown`, `html` (self-contained, styled).
+- **Redaction**: `redact=True` runs free-text (descriptions, recommendations,
+  notes, reasons) through the secret/PII redactor. Evidence blobs are never
+  included — only metadata.
+- `export_report(path)` infers the format from the file extension and records a
+  `report_exported` entry in the hash-chained ledger.
+- CLI: `rox report <workdir> [--format ...] [--audience ...] [--redact] [--out FILE]`.
+
 ## [0.5.0] - 2026-12-24
 
 Phase 4 — **Finding management**: severity, status lifecycle, evidence links,

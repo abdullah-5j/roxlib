@@ -173,6 +173,29 @@ rox finding retest ./phoenix <id> --outcome remediated
 rox finding list ./phoenix
 ```
 
+## Reports
+
+Turn the whole engagement record — authorization, findings, evidence, cleanup and
+ledger — into a deliverable, for either an executive or a technical audience, in
+JSON, Markdown or HTML.
+
+```python
+md = eng.report(fmt="markdown", audience="executive")        # posture at a glance
+eng.export_report("phoenix-technical.html", audience="technical", redact=True)
+```
+
+The **executive** report shows severity counts, the critical/high findings and
+cleanup closure state (no hashes, no raw detail); the **technical** report is the
+full record with evidence links, the evidence inventory, cleanup items,
+authorization and ledger integrity. `redact=True` scrubs secrets/PII from free
+text, and evidence blobs are never embedded — only metadata. Exporting records a
+`report_exported` entry in the ledger. From the CLI:
+
+```bash
+rox report ./phoenix --audience executive
+rox report ./phoenix --audience technical --redact --out phoenix-technical.html
+```
+
 ## Install
 
 ```bash

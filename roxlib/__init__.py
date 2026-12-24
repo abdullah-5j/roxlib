@@ -31,6 +31,7 @@ from . import (
     foresight,
     kb,
     ledger,
+    reporting,
     scope,
 )
 from ._logging import get_run_id, new_run_id, set_run_id, setup_logger
@@ -82,6 +83,7 @@ __all__ = [
     "evidence",
     "cleanup",
     "findings",
+    "reporting",
     "foresight",
     "ledger",
     "scope",
@@ -105,5 +107,5 @@ __all__ = [
     "__version__",
 ]
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 __author__ = "abdullah-5j"

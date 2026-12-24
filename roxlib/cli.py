@@ -118,6 +118,13 @@ def _build_parser() -> argparse.ArgumentParser:
     fd.add_argument("--no-dedup", dest="no_dedup", action="store_true", help="Do not merge duplicates")
     fd.add_argument("--json", action="store_true")
 
+    rp = sub.add_parser("report", help="Render an engagement report (executive/technical)")
+    rp.add_argument("workdir", help="Engagement working directory")
+    rp.add_argument("--format", dest="format", default="markdown", help="markdown | html | json")
+    rp.add_argument("--audience", default="technical", help="executive | technical")
+    rp.add_argument("--redact", action="store_true", help="Redact secrets/PII from free text")
+    rp.add_argument("--out", default=None, help="Write to this file (format inferred from extension)")
+
     kb = sub.add_parser("kb", help="Knowledge-base tooling: ATT&CK/Sigma coverage, scaffold")
     kb.add_argument("kbcmd", choices=["coverage", "scaffold", "attack-stats"])
     kb.add_argument("out", nargs="?", default=None, help="Output path (for scaffold)")
@@ -152,6 +159,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return _cmd_cleanup(args)
     if args.cmd == "finding":
         return _cmd_finding(args)
+    if args.cmd == "report":
+        return _cmd_report(args)
     if args.cmd == "kb":
         return _cmd_kb(args)
 
@@ -510,6 +519,27 @@ def _cmd_finding(args) -> int:
     except FindingError as exc:
         print(f"[-] {exc}")
         return 2
+
+
+def _cmd_report(args) -> int:
+    from .engagement import Engagement
+    from .exceptions import EngagementError
+
+    try:
+        eng = Engagement.load(args.workdir)
+    except EngagementError as exc:
+        print(f"[-] {exc}")
+        return 2
+    try:
+        if args.out:
+            path = eng.export_report(args.out, fmt=None, audience=args.audience, redact=args.redact)
+            print(f"[+] Wrote {args.audience} report -> {path}")
+        else:
+            print(eng.report(fmt=args.format, audience=args.audience, redact=args.redact))
+    except ValueError as exc:
+        print(f"[-] {exc}")
+        return 2
+    return 0
 
 
 __all__ = ["main"]

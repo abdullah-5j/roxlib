@@ -58,9 +58,13 @@ two-way evidence links (finding↔vault), retest tracking, optional CVSS/CWE,
 summary() findings counts, ledger events, id prefix lookup. `rox finding` CLI.
 Tests: `test_findings.py`, `test_findings_integration.py`.
 
-## Phase 5 — Reporting (target 0.6.0) — ⬜ pending
-`roxlib/reporting/` — executive/technical reports; JSON/MD/HTML/CSV + optional
-PDF/DOCX; redaction-by-default; CSV formula-injection guards.
+## Phase 5 — Reporting (target 0.6.0) — ✅ complete & verified
+`roxlib/reporting/` — `data` (collector), `render` (JSON/Markdown/HTML for
+executive + technical). `eng.report()` / `eng.export_report()` (format inferred
+from extension; logs `report_exported`). Executive hides hashes/ledger; technical
+is the full record with evidence links. Redaction of free text via the evidence
+redactor. `rox report` CLI. Tests: `test_reporting.py`.
+Still optional/pending for a later pass: CSV/PDF/DOCX exporters.
 
 ## Phase 6 — Collaboration/handover (target 0.7.0) — ⬜ pending
 
