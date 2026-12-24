@@ -26,13 +26,13 @@ import hashlib
 import json
 import os
 import threading
-import time as _time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from .._locking import file_lock, read_text_retry
 from .._logging import get_run_id
 
 GENESIS = "GENESIS"
@@ -89,34 +89,6 @@ class OperationRecord:
         return hashlib.sha256(json.dumps(self.payload(), sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
 
-@contextlib.contextmanager
-def _file_lock(path: str, *, timeout: float = 5.0, stale: float = 30.0):
-    """Best-effort cross-process advisory lock (stdlib only). Never deadlocks:
-    a stale lock is stolen, and after ``timeout`` we proceed without it."""
-    lock = path + ".lock"
-    fd: Optional[int] = None
-    start = _time.time()
-    while True:
-        try:
-            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            break
-        except FileExistsError:
-            try:
-                if _time.time() - os.path.getmtime(lock) > stale:
-                    os.unlink(lock)
-                    continue
-            except OSError:
-                pass
-            if _time.time() - start > timeout:
-                break
-            _time.sleep(0.02)
-    try:
-        yield
-    finally:
-        if fd is not None:
-            os.close(fd)
-            with contextlib.suppress(OSError):
-                os.unlink(lock)
 
 
 @dataclass
@@ -139,9 +111,11 @@ class OperationLedger:
             return []
         records: List[OperationRecord] = []
         try:
-            text = p.read_text(encoding="utf-8")
+            text = read_text_retry(p)
         except (OSError, UnicodeDecodeError):
             return []  # unreadable on disk; verify_detailed() reports the real state
+        if text is None:
+            return []
         for line in text.splitlines():
             line = line.strip()
             if not line:
@@ -159,8 +133,10 @@ class OperationLedger:
             return GENESIS
         last = GENESIS
         try:
-            text = p.read_text(encoding="utf-8")
+            text = read_text_retry(p)
         except (OSError, UnicodeDecodeError):
+            return last
+        if text is None:
             return last
         for line in text.splitlines():
             line = line.strip()
@@ -175,7 +151,7 @@ class OperationLedger:
     def _commit(self, rec: OperationRecord) -> OperationRecord:
         rec.engagement_id = self.engagement_id
         with self._lock:
-            with _file_lock(self.path):
+            with file_lock(self.path):
                 rec.prev_hash = self._last_hash_on_disk()  # disk truth, not memory
                 rec.hash = rec.compute_hash()
                 with Path(self.path).open("a", encoding="utf-8") as f:
@@ -236,7 +212,7 @@ class OperationLedger:
         if not p.exists():
             return VerificationResult(LedgerState.MISSING, 0, error=f"no ledger at {self.path}")
         try:
-            raw = p.read_text(encoding="utf-8")
+            raw = read_text_retry(p) or ""
         except (OSError, UnicodeDecodeError) as e:
             return VerificationResult(LedgerState.UNREADABLE, 0, error=str(e))
 

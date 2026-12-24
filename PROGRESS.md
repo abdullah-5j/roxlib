@@ -10,6 +10,23 @@ Legend: ✅ done & verified · 🟡 partial · ⬜ pending · ⛔ out of scope.
 - Reproduced 4 confirmed bugs against 0.2.0: authz windows lost on round-trip;
   `strict` not enforced; missing ledger → INTACT; empty ledger → INTACT.
 
+## 0.7.4 — transactional storage hardening — ✅ complete & verified
+Third independent suite (`tests/test_roxlib_storage_073.py`, 7 cases, all failing
+on 0.7.3) now green. Fixes: the lock is **fail-closed** (raises `LockError` on
+timeout; never writes unlocked; still reclaims locks abandoned >30s);
+findings/cleanup/evidence persist with **per-row dirty tracking** (a writer
+rewrites only rows it changed, so concurrent edits to other rows/fields survive);
+the manifest uses **per-field dirty tracking** (a stop/close/operator change
+arriving mid-save is preserved); Windows multi-process robustness (retry reads and
+`os.replace` through atomic-replace windows; treat ERROR_ACCESS_DENIED as
+contention; ledger shares the hardened lock). **Storage decision:** re-evaluated
+SQLite, retained file storage, demonstrated equivalent guarantees via the
+deterministic suite + new genuine multi-process tests
+(`tests/test_concurrency_processes.py`). Verified: 212 tests (210 acceptance + 2
+process), ~91% coverage, ruff/mypy/bandit clean, 34/34 independent+storage+process
+green vs a fresh 0.7.4 wheel. Honest limits: advisory/local-fs lock; same-field
+same-row is last-writer-wins; extreme contention fails closed (LockError).
+
 ## 0.7.3 — concurrency & deserialization hardening — ✅ complete & verified
 A second independent suite (`tests/test_roxlib_release_073.py`, 7 cases, all
 failing on 0.7.2) is now green. Fixes: transactional lock-guarded merge-on-write

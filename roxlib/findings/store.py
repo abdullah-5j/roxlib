@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from .._locking import file_lock
+from .._locking import file_lock, read_text_retry, replace_retry
 from ..exceptions import FindingError
 from .models import (
     RETEST_OUTCOMES,
@@ -42,6 +42,7 @@ class FindingStore:
     engagement_id: str = ""
     on_event: Optional[Callable[[str, str], None]] = None
     _items: List[Finding] = field(default_factory=list, repr=False)
+    _dirty: set = field(default_factory=set, repr=False)
 
     def __post_init__(self) -> None:
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
@@ -49,11 +50,11 @@ class FindingStore:
 
     # -- persistence ------------------------------------------------------
     def _read_file(self) -> List[Finding]:
-        p = Path(self.path)
-        if not p.is_file():
+        text = read_text_retry(self.path)
+        if text is None:
             return []
         out: List[Finding] = []
-        for line in p.read_text(encoding="utf-8").splitlines():
+        for line in text.splitlines():
             line = line.strip()
             if not line:
                 continue
@@ -67,23 +68,30 @@ class FindingStore:
         self._items = self._read_file()
 
     def _rewrite(self) -> None:
-        """Persist under a file lock, merging any records another session wrote.
+        """Persist under the file lock, writing back only the rows this session
+        actually changed (``self._dirty``) on top of the current on-disk state.
 
-        The lock serializes concurrent writers; the merge (union by id, in-memory
-        winning for a shared id) guarantees that even a writer working from a
-        stale snapshot cannot drop records another session has already persisted.
+        This is the key to concurrent safety: a writer never rewrites rows it did
+        not touch, so it cannot roll back another session's edit to a different
+        row — or to a different field of the same row that it has not modified.
+        Equivalent to a row-level UPDATE/INSERT under a transaction.
         """
         with file_lock(self.path):
-            mem_ids = {it.id for it in self._items}
-            merged = list(self._items) + [it for it in self._read_file() if it.id not in mem_ids]
-            self._items = merged
+            disk = {it.id: it for it in self._read_file()}
+            mem = {it.id: it for it in self._items}
+            for fid in self._dirty:
+                if fid in mem:
+                    disk[fid] = mem[fid]
+            merged = list(disk.values())
             tmp = Path(self.path).with_suffix(".jsonl.tmp")
             with open(tmp, "w", encoding="utf-8") as fh:
                 for it in merged:
                     fh.write(json.dumps(it.to_dict(), ensure_ascii=False) + "\n")
                 fh.flush()
                 os.fsync(fh.fileno())
-            os.replace(tmp, self.path)
+            replace_retry(tmp, self.path)
+            self._items = merged
+            self._dirty = set()
 
     def _emit(self, action: str, note: str) -> None:
         if self.on_event is not None:
@@ -125,6 +133,7 @@ class FindingStore:
                     if eid not in match.evidence_ids:
                         match.evidence_ids.append(eid)
                 match.updated_at = _now_iso()
+                self._dirty.add(match.id)
                 self._rewrite()
                 self._emit("finding_duplicate_merged", f"{match.id} {match.title} (x{match.occurrences})")
                 return match
@@ -149,6 +158,7 @@ class FindingStore:
             note=note,
         )
         self._items.append(f)
+        self._dirty.add(f.id)
         self._rewrite()
         self._emit("finding_added", f"{f.id} {f.severity} {f.title}")
         return f
@@ -186,6 +196,7 @@ class FindingStore:
         f = self.get(finding_id)
         f.status = status
         f.updated_at = _now_iso()
+        self._dirty.add(f.id)
         self._rewrite()
         self._emit("finding_status_changed", f"{f.id} -> {status}{f' by {by}' if by else ''}")
         return f
@@ -195,6 +206,7 @@ class FindingStore:
         f = self.get(finding_id)
         f.assignee = assignee
         f.updated_at = _now_iso()
+        self._dirty.add(f.id)
         self._rewrite()
         self._emit("finding_assigned", f"{f.id} -> {assignee or 'unassigned'}")
         return f
@@ -205,6 +217,7 @@ class FindingStore:
         if evidence_id not in f.evidence_ids:
             f.evidence_ids.append(evidence_id)
             f.updated_at = _now_iso()
+            self._dirty.add(f.id)
             self._rewrite()
             self._emit("finding_evidence_linked", f"{f.id} <- {evidence_id}")
         return f
@@ -220,6 +233,7 @@ class FindingStore:
         elif outcome == "still_vulnerable":
             f.status = FindingStatus.CONFIRMED.value
         f.updated_at = _now_iso()
+        self._dirty.add(f.id)
         self._rewrite()
         self._emit("finding_retested", f"{f.id} {outcome}")
         return f

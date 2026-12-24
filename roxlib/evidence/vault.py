@@ -32,6 +32,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from .._locking import file_lock, read_text_retry, replace_retry
 from ..exceptions import DependencyError, EvidenceError
 from .integrity import sha256_bytes, sha256_file
 from .models import CLASSIFICATIONS, DEFAULT_CLASSIFICATION, Evidence
@@ -74,6 +75,7 @@ class EvidenceVault:
     engagement_id: str = ""
     operator: str = ""
     _records: List[Evidence] = field(default_factory=list, repr=False)
+    _dirty: set = field(default_factory=set, repr=False)
 
     def __post_init__(self) -> None:
         Path(self.root).mkdir(parents=True, exist_ok=True)
@@ -95,35 +97,52 @@ class EvidenceVault:
     def _index(self) -> Path:
         return Path(self.root) / "index.jsonl"
 
-    def _load(self) -> None:
-        self._records = []
-        if not self._index.is_file():
-            return
-        for line in self._index.read_text(encoding="utf-8").splitlines():
+    def _read_index(self) -> List[Evidence]:
+        text = read_text_retry(self._index)
+        if text is None:
+            return []
+        out: List[Evidence] = []
+        for line in text.splitlines():
             line = line.strip()
             if not line:
                 continue
             try:
-                self._records.append(Evidence.from_dict(json.loads(line)))
+                out.append(Evidence.from_dict(json.loads(line)))
             except (json.JSONDecodeError, KeyError) as exc:
                 raise EvidenceError(f"corrupt evidence index: {exc}") from exc
+        return out
+
+    def _load(self) -> None:
+        self._records = self._read_index()
 
     def _append(self, ev: Evidence) -> None:
-        with open(self._index, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(ev.to_dict(), ensure_ascii=False) + "\n")
-            fh.flush()
-            os.fsync(fh.fileno())
+        with file_lock(str(self._index)):
+            with open(self._index, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(ev.to_dict(), ensure_ascii=False) + "\n")
+                fh.flush()
+                os.fsync(fh.fileno())
         self._records.append(ev)
 
     def _rewrite(self) -> None:
-        """Atomically rewrite the whole index (used when metadata changes)."""
-        tmp = self._index.with_suffix(".jsonl.tmp")
-        with open(tmp, "w", encoding="utf-8") as fh:
-            for ev in self._records:
-                fh.write(json.dumps(ev.to_dict(), ensure_ascii=False) + "\n")
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, self._index)
+        """Persist metadata changes under the lock, writing back only the records
+        this session changed (``self._dirty``) on top of the current on-disk index,
+        so a concurrent ``add`` by another session is never lost."""
+        with file_lock(str(self._index)):
+            disk = {e.id: e for e in self._read_index()}
+            mem = {e.id: e for e in self._records}
+            for eid in self._dirty:
+                if eid in mem:
+                    disk[eid] = mem[eid]
+            merged = list(disk.values())
+            tmp = self._index.with_suffix(".jsonl.tmp")
+            with open(tmp, "w", encoding="utf-8") as fh:
+                for ev in merged:
+                    fh.write(json.dumps(ev.to_dict(), ensure_ascii=False) + "\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+            replace_retry(tmp, self._index)
+            self._records = merged
+            self._dirty = set()
 
     # -- adding -----------------------------------------------------------
     def add(
@@ -264,6 +283,7 @@ class EvidenceVault:
         ev = self.get(evidence_id)
         if finding_id not in ev.finding_ids:
             ev.finding_ids.append(finding_id)
+            self._dirty.add(ev.id)
             self._rewrite()
         return ev
 

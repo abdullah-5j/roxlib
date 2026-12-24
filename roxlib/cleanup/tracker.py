@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from .._locking import file_lock
+from .._locking import file_lock, read_text_retry, replace_retry
 from ..exceptions import CleanupError
 from .models import CHANGE_TYPES, CleanupItem, CleanupStatus
 
@@ -37,6 +37,7 @@ class CleanupTracker:
     engagement_id: str = ""
     on_event: Optional[Callable[[str, str], None]] = None
     _items: List[CleanupItem] = field(default_factory=list, repr=False)
+    _dirty: set = field(default_factory=set, repr=False)
 
     def __post_init__(self) -> None:
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
@@ -44,11 +45,11 @@ class CleanupTracker:
 
     # -- persistence ------------------------------------------------------
     def _read_file(self) -> List[CleanupItem]:
-        p = Path(self.path)
-        if not p.is_file():
+        text = read_text_retry(self.path)
+        if text is None:
             return []
         out: List[CleanupItem] = []
-        for line in p.read_text(encoding="utf-8").splitlines():
+        for line in text.splitlines():
             line = line.strip()
             if not line:
                 continue
@@ -62,19 +63,25 @@ class CleanupTracker:
         self._items = self._read_file()
 
     def _rewrite(self) -> None:
-        """Persist under a file lock, merging any items another session wrote, so
-        a writer working from a stale snapshot cannot drop records."""
+        """Persist under the file lock, writing back only the items this session
+        changed (``self._dirty``) on top of the current on-disk state — so a writer
+        never rolls back another session's edit to a different item or field."""
         with file_lock(self.path):
-            mem_ids = {it.id for it in self._items}
-            merged = list(self._items) + [it for it in self._read_file() if it.id not in mem_ids]
-            self._items = merged
+            disk = {it.id: it for it in self._read_file()}
+            mem = {it.id: it for it in self._items}
+            for cid in self._dirty:
+                if cid in mem:
+                    disk[cid] = mem[cid]
+            merged = list(disk.values())
             tmp = Path(self.path).with_suffix(".jsonl.tmp")
             with open(tmp, "w", encoding="utf-8") as fh:
                 for it in merged:
                     fh.write(json.dumps(it.to_dict(), ensure_ascii=False) + "\n")
                 fh.flush()
                 os.fsync(fh.fileno())
-            os.replace(tmp, self.path)
+            replace_retry(tmp, self.path)
+            self._items = merged
+            self._dirty = set()
 
     def _emit(self, action: str, note: str) -> None:
         if self.on_event is not None:
@@ -115,6 +122,7 @@ class CleanupTracker:
             note=note,
         )
         self._items.append(item)
+        self._dirty.add(item.id)
         self._rewrite()
         self._emit("cleanup_registered", f"{item.id} {item.change_type} {item.description}")
         return item
@@ -141,6 +149,7 @@ class CleanupTracker:
         it.restored_by = by
         if note:
             it.note = note
+        self._dirty.add(it.id)
         self._rewrite()
         self._emit("cleanup_restored", f"{it.id} {it.description}")
         return it
@@ -153,6 +162,7 @@ class CleanupTracker:
         it.status = CleanupStatus.VERIFIED.value
         it.verified_at = _now_iso()
         it.verified_by = by
+        self._dirty.add(it.id)
         self._rewrite()
         self._emit("cleanup_verified", f"{it.id} {it.description}")
         return it
@@ -166,6 +176,7 @@ class CleanupTracker:
         it.status = CleanupStatus.WAIVED.value
         it.waived_reason = reason
         it.waived_by = by
+        self._dirty.add(it.id)
         self._rewrite()
         self._emit("cleanup_waived", f"{it.id} {it.description}: {reason}")
         return it
@@ -174,6 +185,7 @@ class CleanupTracker:
         self._load()
         it = self._get(item_id)
         it.assignee = assignee
+        self._dirty.add(it.id)
         self._rewrite()
         self._emit("cleanup_assigned", f"{it.id} -> {assignee or 'unassigned'}")
         return it

@@ -21,7 +21,6 @@ It performs no offensive actions itself.
 from __future__ import annotations
 
 import json
-import os
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -29,6 +28,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from . import foresight as _foresight
+from ._locking import file_lock, read_text_retry, replace_retry
 from .authorization import Authorization
 from .exceptions import AuthorizationError, EngagementError, ScopeError
 from .ledger import OperationLedger, VerificationResult
@@ -62,6 +62,9 @@ class Engagement:
     _cleanup: Optional["CleanupTracker"] = field(default=None, repr=False)
     _findings: Optional["FindingStore"] = field(default=None, repr=False)
     _auth_unavailable: Optional[str] = field(default=None, repr=False)
+    # Manifest fields this session has deliberately changed and may persist.
+    # None means "write the whole manifest" (creation / authoritative writes).
+    _dirty_fields: Optional[set] = field(default_factory=set, repr=False)
 
     # ---- lifecycle ----
     @classmethod
@@ -113,7 +116,8 @@ class Engagement:
         )
         eng = cls(name=name, client=client, operator=operator, authorization=auth, workdir=wd)
         Path(wd).mkdir(parents=True, exist_ok=True)
-        eng._write_manifest()  # authoritative: this session defines the new authorization
+        eng._dirty_fields = None  # authoritative full write: this session defines the engagement
+        eng._write_manifest()
         return eng
 
     @property
@@ -219,6 +223,7 @@ class Engagement:
             raise EngagementError(f"cannot change operator: {self._auth_unavailable}")
         old = self.operator
         self.operator = operator
+        self._dirty_fields = {"operator"}
         self.save()
         self.ledger.record_event(action="operator_changed", note=f"{old or '-'} -> {operator}")
 
@@ -285,6 +290,7 @@ class Engagement:
         if blockers and force and not reason:
             raise EngagementError("closing with outstanding cleanup requires an explicit reason")
         self.closed_at = _now_iso()
+        self._dirty_fields = {"closed_at"}
         self.save()
         if blockers:
             self.ledger.record_event(
@@ -304,9 +310,10 @@ class Engagement:
         """
         mp = self._manifest_path()
         try:
-            if not mp.exists():
+            text = read_text_retry(mp)
+            if text is None:
                 raise EngagementError(f"engagement manifest missing at {mp}")
-            d = json.loads(mp.read_text(encoding="utf-8"))
+            d = json.loads(text)
             if not isinstance(d, dict) or "authorization" not in d:
                 raise EngagementError("engagement manifest has no authorization block")
             self.authorization = Authorization.from_dict(d["authorization"])
@@ -330,14 +337,16 @@ class Engagement:
     def emergency_stop(self, *, reason: str = "") -> "Engagement":
         self._sync_authorization_from_disk()
         self.authorization.emergency_stop(reason=reason, actor=self.operator or "operator")
-        self._write_manifest()  # authoritative: deliberately setting the stop
+        self._dirty_fields = {"authorization"}  # deliberately changing authorization
+        self._write_manifest()
         self.ledger.record_event(action="emergency_stop", note=reason, actor=self.operator)
         return self
 
     def resume(self) -> "Engagement":
         self._sync_authorization_from_disk()
         self.authorization.resume(actor=self.operator or "operator")
-        self._write_manifest()  # authoritative: deliberately clearing the stop
+        self._dirty_fields = {"authorization"}  # deliberately changing authorization
+        self._write_manifest()
         self.ledger.record_event(action="resume", actor=self.operator)
         return self
 
@@ -381,32 +390,46 @@ class Engagement:
         }
 
     def _write_manifest(self) -> None:
-        """Atomically write the manifest exactly as the in-memory state has it.
+        """Persist the manifest under a lock, writing back only the fields this
+        session deliberately changed (``self._dirty_fields``) on top of the
+        current on-disk document.
 
-        Authoritative: used where this session owns the change it is persisting
-        (creation, and the authorization transitions emergency_stop / resume)."""
+        This is what makes every save path concurrency-safe: a session that did
+        not change a field (e.g. a stale session doing a bare ``save()``) writes
+        that field straight back from disk, so it cannot roll back an emergency
+        stop, a close, or an operator change made by another session between this
+        session's load and its write. ``_dirty_fields is None`` forces a full
+        write (creation and authoritative authorization transitions)."""
+        mp = self._manifest_path()
         Path(self.workdir).mkdir(parents=True, exist_ok=True)
-        tmp = self._manifest_path().with_name("engagement.json.tmp")
-        tmp.write_text(json.dumps(self.to_dict(), indent=2, default=str), encoding="utf-8")
-        os.replace(tmp, self._manifest_path())  # atomic swap
+        full = self.to_dict()
+        with file_lock(str(mp)):
+            base: Optional[Dict[str, Any]] = None
+            try:
+                raw = read_text_retry(mp)
+                if raw is not None:
+                    b = json.loads(raw)
+                    if isinstance(b, dict):
+                        base = b
+            except (OSError, ValueError):
+                base = None
+            if base is None or self._dirty_fields is None:
+                doc = full
+            else:
+                doc = dict(base)
+                for k in self._dirty_fields:
+                    doc[k] = full[k]
+            tmp = mp.with_name("engagement.json.tmp")
+            tmp.write_text(json.dumps(doc, indent=2, default=str), encoding="utf-8")
+            replace_retry(tmp, mp)  # atomic swap
+        self._dirty_fields = set()
 
     def save(self) -> None:
-        """Persist the manifest without clobbering a newer on-disk authorization.
+        """Persist deliberate field changes without clobbering another session's.
 
-        An ordinary save (e.g. changing the operator or closing) must never roll
-        back an emergency stop — or any other authorization change — made by
-        another session after this one was loaded. So we adopt the authorization
-        currently on disk before writing; deliberate authorization changes go
-        through emergency_stop() / resume(), which write authoritatively.
+        See :meth:`_write_manifest`. A bare ``save()`` with nothing marked dirty
+        writes the on-disk document straight back, preserving concurrent changes.
         """
-        mp = self._manifest_path()
-        if mp.exists():
-            try:
-                d = json.loads(mp.read_text(encoding="utf-8"))
-                if isinstance(d, dict) and "authorization" in d:
-                    self.authorization = Authorization.from_dict(d["authorization"])
-            except (OSError, ValueError, AuthorizationError):
-                pass  # disk unusable: fall through and write our own state (recovery)
         self._write_manifest()
 
     @classmethod

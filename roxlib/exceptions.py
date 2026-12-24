@@ -55,6 +55,10 @@ class FindingError(RoxError):
     """A finding could not be created, transitioned, or retested."""
 
 
+class LockError(RoxError):
+    """A storage lock could not be acquired; the write was refused (fail-closed)."""
+
+
 class DependencyError(RoxError, RuntimeError):
     """A required optional dependency (extra) is missing."""
 
@@ -72,5 +76,6 @@ __all__ = [
     "EvidenceError",
     "CleanupError",
     "FindingError",
+    "LockError",
     "DependencyError",
 ]

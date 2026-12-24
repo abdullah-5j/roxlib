@@ -3,6 +3,61 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.4] - 2026-12-25
+
+Transactional storage hardening, driven by a third independent suite
+(`tests/test_roxlib_storage_073.py`, 7 cases failing on 0.7.3). No new features.
+
+### Storage decision (SQLite vs file locking, revisited)
+Re-evaluated SQLite as the mission asked. **Retained file-based storage** and
+demonstrated equivalent transactional guarantees through tests (the 7 deterministic
+storage cases plus new genuine multi-process tests), rather than migrating the
+inspectable JSONL formats and the tamper-evident hash-chained ledger to SQLite.
+
+### Fixed
+- **The lock no longer processes unlocked after timeout (fail-closed).**
+  `roxlib._locking.file_lock` now raises `LockError` when it cannot acquire the
+  lock within the timeout; a write is never performed without the lock. A lock
+  abandoned by a crashed holder (older than `stale`, default 30s) is still
+  reclaimed, so the tool cannot wedge permanently.
+- **Concurrent edits to an existing record are preserved.** Findings, cleanup and
+  evidence now persist with per-row **dirty tracking**: a writer rewrites only the
+  rows it actually changed, on top of the current on-disk state, under the lock.
+  A session adding one record can no longer roll back another session's edit to a
+  different row — or to a field of a row it did not touch (row-level
+  UPDATE/INSERT semantics).
+- **Emergency stop preserved between a save's read and replace.** The manifest now
+  uses per-field dirty tracking: an ordinary `save()` writes back only the fields
+  this session changed, so a stop (or close, or operator change) arriving from
+  another session mid-save is not rolled back.
+- **Engagement isolation for unmanaged directories** (also covered here): creating
+  over a directory with existing data is refused even with the manifest missing.
+- **Windows multi-process robustness.** Reads retry through the brief window when
+  another process atomically replaces a file; `os.replace` retries when a
+  lock-free reader holds the target open; and the lock treats Windows'
+  ERROR_ACCESS_DENIED on a pending-delete lock file as contention. The operation
+  ledger now shares the same hardened lock and resilient reads.
+
+### Added
+- `tests/test_concurrency_processes.py`: genuine independent-process concurrency
+  tests (real OS processes writing the same engagement at once) that assert no
+  records are lost and the ledger chain stays intact.
+
+### Verification
+212 tests pass (210 acceptance cases + 2 new process-concurrency cases); ~91%
+coverage; ruff/mypy/bandit clean; 34/34 independent + storage + process cases
+green against a freshly installed 0.7.4 wheel; process test stable across repeated
+runs.
+
+### Known limitations (honest)
+- The lock is **advisory/cooperative**: it coordinates roxlib processes on a local
+  filesystem. An external program editing the files directly bypasses it, and
+  O_EXCL semantics vary on some network filesystems (NFS/SMB).
+- **Same field, same row, two sessions**: last writer wins for that one field (no
+  record or other-field loss). roxlib does not do field-level three-way merge.
+- Under extreme sustained contention a write may **fail closed** with `LockError`
+  rather than lose data — the intended trade-off.
+
 ## [0.7.3] - 2026-12-25
 
 Concurrency and deserialization hardening, driven by a second independent suite
