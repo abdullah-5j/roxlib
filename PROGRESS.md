@@ -50,8 +50,13 @@ never block. `eng.close()` refused while mandatory items are outstanding;
 transition mirrored to the ledger; id prefix lookup. `rox cleanup` + `rox
 engagement close` CLI. Tests: `test_cleanup_tracker.py`, `test_engagement_close.py`.
 
-## Phase 4 — Finding management (target 0.5.0) — ⬜ pending
-`roxlib/findings/` — findings, dedup, retest, CVSS (optional), statuses.
+## Phase 4 — Finding management (target 0.5.0) — ✅ complete & verified
+`roxlib/findings/` — `models` (Severity/FindingStatus/Finding/RetestResult),
+`store`. `eng.findings` + `eng.add_finding` + `eng.link_evidence` +
+`eng.retest_finding`. Severity ranking, status lifecycle, dedup-by-merge,
+two-way evidence links (finding↔vault), retest tracking, optional CVSS/CWE,
+summary() findings counts, ledger events, id prefix lookup. `rox finding` CLI.
+Tests: `test_findings.py`, `test_findings_integration.py`.
 
 ## Phase 5 — Reporting (target 0.6.0) — ⬜ pending
 `roxlib/reporting/` — executive/technical reports; JSON/MD/HTML/CSV + optional

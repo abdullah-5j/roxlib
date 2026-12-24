@@ -36,6 +36,7 @@ from .ledger import OperationLedger, VerificationResult
 if TYPE_CHECKING:
     from .cleanup import CleanupItem, CleanupTracker
     from .evidence import Evidence, EvidenceVault
+    from .findings import Finding, FindingStore
 
 MANIFEST_SCHEMA = 1
 
@@ -59,6 +60,7 @@ class Engagement:
     _ledger: Optional[OperationLedger] = field(default=None, repr=False)
     _evidence: Optional["EvidenceVault"] = field(default=None, repr=False)
     _cleanup: Optional["CleanupTracker"] = field(default=None, repr=False)
+    _findings: Optional["FindingStore"] = field(default=None, repr=False)
 
     # ---- lifecycle ----
     @classmethod
@@ -151,6 +153,37 @@ class Engagement:
 
     def _log_ledger_event(self, action: str, note: str) -> None:
         self.ledger.record_event(action=action, note=note)
+
+    @property
+    def findings(self) -> "FindingStore":
+        """The engagement's finding store (created on first access)."""
+        if self._findings is None:
+            from .findings import FindingStore
+            self._findings = FindingStore(
+                path=str(Path(self.workdir) / "findings.jsonl"),
+                engagement_id=self.engagement_id,
+                on_event=self._log_ledger_event,
+            )
+        return self._findings
+
+    def add_finding(self, title: str, **kwargs: Any) -> "Finding":
+        """Add a finding (deduplicated by default); logged to the ledger."""
+        return self.findings.add(title, **kwargs)
+
+    def link_evidence(self, finding_id: str, evidence_id: str) -> "Finding":
+        """Link a piece of evidence to a finding, updating both subsystems.
+
+        The evidence id is validated against the vault, the link is stored on the
+        finding, and the reverse link is recorded on the evidence record.
+        """
+        ev = self.evidence.get(evidence_id)       # raises EvidenceError if unknown
+        f = self.findings.link_evidence(finding_id, ev.id)
+        self.evidence.relate_finding(ev.id, f.id)
+        return f
+
+    def retest_finding(self, finding_id: str, outcome: str, **kwargs: Any) -> "Finding":
+        """Record a retest result for a finding (updates status accordingly)."""
+        return self.findings.retest(finding_id, outcome, **kwargs)
 
     def register_cleanup(self, description: str, **kwargs: Any) -> "CleanupItem":
         """Register a temporary change that must be reversed before closure."""
@@ -303,6 +336,7 @@ class Engagement:
             "exclusions": len(auth.exclusions.hosts) + len(auth.exclusions.wildcards) + len(auth.exclusions.networks),
             "closed_at": self.closed_at,
             "cleanup": self.cleanup.summary(),
+            "findings": self.findings.summary(),
         }
 
 

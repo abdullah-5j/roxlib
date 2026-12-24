@@ -148,6 +148,31 @@ Requires verification     0
 Engagement closure      BLOCKED
 ```
 
+## Findings
+
+Track findings with severity and a status lifecycle, link them to evidence,
+and record retests. Repeat reports of the same issue are **merged**, not
+duplicated.
+
+```python
+f = eng.add_finding("Excessive privileges", severity="high", affected="dc01",
+                    recommendation="apply least privilege", cvss=7.1, cwe="CWE-269")
+eng.link_evidence(f.id, ev.id)            # two-way link with the evidence vault
+eng.retest_finding(f.id, "remediated", by="abdullah")   # -> status REMEDIATED
+```
+
+Severity runs `info → critical`; status runs `open → confirmed → remediated`
+(plus `accepted_risk` / `false_positive`). Every change is mirrored to the
+hash-chained ledger, and `eng.summary()["findings"]` gives counts by severity
+and status. From the CLI:
+
+```bash
+rox finding add ./phoenix --title "Excessive privileges" --severity high --affected dc01
+rox finding link ./phoenix <id> --evidence <evidence-id>
+rox finding retest ./phoenix <id> --outcome remediated
+rox finding list ./phoenix
+```
+
 ## Install
 
 ```bash

@@ -98,6 +98,26 @@ def _build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--operator", default=None)
     ev.add_argument("--json", action="store_true")
 
+    fd = sub.add_parser("finding", help="Manage engagement findings")
+    fd.add_argument("fdcmd", choices=["add", "list", "show", "status", "retest", "link"])
+    fd.add_argument("workdir", help="Engagement working directory")
+    fd.add_argument("item", nargs="?", help="Finding id (show/status/retest/link)")
+    fd.add_argument("--title", default="")
+    fd.add_argument("--severity", default=None, help="info | low | medium | high | critical (default medium on add)")
+    fd.add_argument("--affected", default="")
+    fd.add_argument("--description", default="")
+    fd.add_argument("--recommendation", default="")
+    fd.add_argument("--cvss", type=float, default=None)
+    fd.add_argument("--cwe", default=None)
+    fd.add_argument("--tag", action="append", default=None, help="Tag (repeatable)")
+    fd.add_argument("--status", default=None, help="Set status (for 'status')")
+    fd.add_argument("--outcome", default=None, help="remediated | still_vulnerable | not_tested (for 'retest')")
+    fd.add_argument("--evidence", default=None, help="Evidence id (for 'link')")
+    fd.add_argument("--by", default="")
+    fd.add_argument("--note", default=None)
+    fd.add_argument("--no-dedup", dest="no_dedup", action="store_true", help="Do not merge duplicates")
+    fd.add_argument("--json", action="store_true")
+
     kb = sub.add_parser("kb", help="Knowledge-base tooling: ATT&CK/Sigma coverage, scaffold")
     kb.add_argument("kbcmd", choices=["coverage", "scaffold", "attack-stats"])
     kb.add_argument("out", nargs="?", default=None, help="Output path (for scaffold)")
@@ -130,6 +150,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return _cmd_evidence(args)
     if args.cmd == "cleanup":
         return _cmd_cleanup(args)
+    if args.cmd == "finding":
+        return _cmd_finding(args)
     if args.cmd == "kb":
         return _cmd_kb(args)
 
@@ -409,6 +431,83 @@ def _cmd_cleanup(args) -> int:
         print(f"[+] {it.id[:12]} -> {it.status}")
         return 0
     except CleanupError as exc:
+        print(f"[-] {exc}")
+        return 2
+
+
+def _cmd_finding(args) -> int:
+    from .engagement import Engagement
+    from .exceptions import EngagementError, EvidenceError, FindingError
+
+    try:
+        eng = Engagement.load(args.workdir)
+    except EngagementError as exc:
+        print(f"[-] {exc}")
+        return 2
+    store = eng.findings
+
+    try:
+        if args.fdcmd == "add":
+            if not args.title:
+                print("[-] finding add needs --title")
+                return 2
+            f = eng.add_finding(
+                args.title, severity=args.severity or "medium", affected=args.affected,
+                description=args.description, recommendation=args.recommendation,
+                cvss=args.cvss, cwe=args.cwe, tags=args.tag, note=args.note,
+                dedup=not args.no_dedup,
+            )
+            merged = " (merged duplicate)" if f.occurrences > 1 else ""
+            print(f"[+] {f.id[:12]} {f.severity:8} {f.status:10} {f.title}{merged}")
+            return 0
+
+        if args.fdcmd == "list":
+            items = store.list(severity=args.severity, status=args.status)
+            if args.json:
+                print(json.dumps([f.to_dict() for f in items], indent=2))
+                return 0
+            if not items:
+                print("(no findings)")
+                return 0
+            for f in items:
+                ev = f" ev:{len(f.evidence_ids)}" if f.evidence_ids else ""
+                occ = f" x{f.occurrences}" if f.occurrences > 1 else ""
+                print(f"{f.id[:12]} {f.severity:8} {f.status:14} {f.title}{occ}{ev}")
+            return 0
+
+        if args.fdcmd == "show":
+            if not args.item:
+                print("[-] finding show needs a finding id")
+                return 2
+            print(json.dumps(store.get(args.item).to_dict(), indent=2))
+            return 0
+
+        # transitions need an id
+        if not args.item:
+            print(f"[-] finding {args.fdcmd} needs a finding id")
+            return 2
+        if args.fdcmd == "status":
+            if not args.status:
+                print("[-] finding status needs --status")
+                return 2
+            f = store.set_status(args.item, args.status, by=args.by)
+        elif args.fdcmd == "retest":
+            if not args.outcome:
+                print("[-] finding retest needs --outcome")
+                return 2
+            f = store.retest(args.item, args.outcome, by=args.by, note=args.note)
+        else:  # link
+            if not args.evidence:
+                print("[-] finding link needs --evidence <id>")
+                return 2
+            try:
+                f = eng.link_evidence(args.item, args.evidence)
+            except EvidenceError as exc:
+                print(f"[-] {exc}")
+                return 2
+        print(f"[+] {f.id[:12]} {f.status:14} {f.title}")
+        return 0
+    except FindingError as exc:
         print(f"[-] {exc}")
         return 2
 

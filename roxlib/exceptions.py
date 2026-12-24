@@ -51,6 +51,10 @@ class CleanupError(RoxError):
     """A cleanup item could not be registered or transitioned, or closure is blocked."""
 
 
+class FindingError(RoxError):
+    """A finding could not be created, transitioned, or retested."""
+
+
 class DependencyError(RoxError, RuntimeError):
     """A required optional dependency (extra) is missing."""
 
@@ -67,5 +71,6 @@ __all__ = [
     "LedgerError",
     "EvidenceError",
     "CleanupError",
+    "FindingError",
     "DependencyError",
 ]

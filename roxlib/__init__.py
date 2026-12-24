@@ -27,6 +27,7 @@ from . import (
     engagement,
     evidence,
     exceptions,
+    findings,
     foresight,
     kb,
     ledger,
@@ -42,12 +43,14 @@ from .exceptions import (
     CleanupError,
     DependencyError,
     EvidenceError,
+    FindingError,
     KnowledgeError,
     RoxError,
     RulesetError,
     ScopeError,
     UnknownTechnique,
 )
+from .findings import Finding, FindingStatus, FindingStore, Severity
 from .foresight import Forecast, forecast, forecast_command, forecast_technique
 from .ledger import OperationLedger
 from .scope import Scope, use_scope
@@ -70,10 +73,15 @@ __all__ = [
     "CleanupItem",
     "CleanupStatus",
     "CleanupTracker",
+    "Finding",
+    "FindingStore",
+    "FindingStatus",
+    "Severity",
     "engagement",
     "authorization",
     "evidence",
     "cleanup",
+    "findings",
     "foresight",
     "ledger",
     "scope",
@@ -92,9 +100,10 @@ __all__ = [
     "ScopeError",
     "EvidenceError",
     "CleanupError",
+    "FindingError",
     "DependencyError",
     "__version__",
 ]
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 __author__ = "abdullah-5j"

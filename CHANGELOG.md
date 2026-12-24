@@ -3,6 +3,33 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-24
+
+Phase 4 — **Finding management**: severity, status lifecycle, evidence links,
+deduplication and retest tracking.
+
+### Added
+- `roxlib.findings` subsystem (`Finding`, `FindingStore`, `Severity`,
+  `FindingStatus`, `RetestResult`) and `eng.findings` / `eng.add_finding(...)`.
+- **Severity** (info→critical, ranked) and a **status lifecycle**: open →
+  confirmed → remediated, plus accepted_risk and false_positive.
+- **Deduplication** by default: the same issue (normalised title + affected
+  asset) reported again is merged into the existing finding — occurrences are
+  counted and evidence links combined — instead of creating a duplicate
+  (`dedup=False` to opt out).
+- **Evidence links**: `eng.link_evidence(finding_id, evidence_id)` validates the
+  evidence against the vault and records the link on both sides (finding →
+  evidence and evidence → finding).
+- **Retest tracking**: `eng.retest_finding(id, "remediated" | "still_vulnerable"
+  | "not_tested", ...)` appends a timestamped result and updates status
+  (remediated → REMEDIATED, still_vulnerable → CONFIRMED).
+- Optional CVSS and CWE fields; tags; per-finding notes.
+- `Engagement.summary()` now reports `findings` (totals, open count, counts by
+  severity and status). Every change mirrors to the hash-chained ledger
+  (`finding_added` / `finding_duplicate_merged` / `finding_status_changed` /
+  `finding_evidence_linked` / `finding_retested`). Id prefix lookup.
+- CLI: `rox finding add|list|show|status|retest|link`.
+
 ## [0.4.0] - 2026-12-24
 
 Phase 3 — the **Cleanup Tracker** with closure-BLOCKED gating.
