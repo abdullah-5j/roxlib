@@ -55,6 +55,18 @@ def _build_parser() -> argparse.ArgumentParser:
     v = sub.add_parser("verify-ledger", help="Verify an operation ledger's hash chain")
     v.add_argument("file")
 
+    eng = sub.add_parser("engagement", help="Manage an authorized engagement")
+    eng.add_argument("engcmd", choices=["new", "show", "stop", "resume", "verify"])
+    eng.add_argument("workdir", help="Engagement working directory")
+    eng.add_argument("--name", default=None)
+    eng.add_argument("--client", default="")
+    eng.add_argument("--operator", default="")
+    eng.add_argument("--scope", action="append", default=None, help="In-scope asset (repeatable)")
+    eng.add_argument("--exclude", action="append", default=None, help="Explicit exclusion (repeatable)")
+    eng.add_argument("--expires", default=None, help="ISO date/datetime the authorization expires")
+    eng.add_argument("--authorization", default=None, help="Reference to the authorization document")
+    eng.add_argument("--reason", default="", help="Reason (for stop)")
+
     kb = sub.add_parser("kb", help="Knowledge-base tooling: ATT&CK/Sigma coverage, scaffold")
     kb.add_argument("kbcmd", choices=["coverage", "scaffold", "attack-stats"])
     kb.add_argument("out", nargs="?", default=None, help="Output path (for scaffold)")
@@ -81,6 +93,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         ok = led.verify()
         print(f"ledger: {'INTACT' if ok else 'TAMPERED'} ({len(led.entries())} record(s))")
         return 0 if ok else 1
+    if args.cmd == "engagement":
+        return _cmd_engagement(args)
     if args.cmd == "kb":
         return _cmd_kb(args)
 
@@ -186,6 +200,39 @@ def _cmd_kb(args) -> int:
     if not did:
         print(f"Pack ({args.platform}) v{k.version}: {len(k.all_technique_ids())} techniques, "
               f"{len(k.seed_rules())} seed rules. Pass --ruleset DIR or --attack for coverage.")
+    return 0
+
+
+def _cmd_engagement(args) -> int:
+    from .engagement import Engagement
+
+    if args.engcmd == "new":
+        eng = Engagement.create(
+            name=args.name or "engagement", client=args.client, operator=args.operator,
+            scope=args.scope, exclusions=args.exclude, expires=args.expires,
+            authorization=args.authorization, workdir=args.workdir,
+        )
+        print(f"[+] Engagement '{eng.name}' created at {eng.workdir}")
+        return 0
+
+    try:
+        eng = Engagement.load(args.workdir)
+    except Exception as e:
+        print(f"[-] {e}")
+        return 2
+
+    if args.engcmd == "show":
+        print(json.dumps(eng.summary(), indent=2, default=str))
+    elif args.engcmd == "stop":
+        eng.emergency_stop(reason=args.reason)
+        print("[!] Emergency stop ENGAGED - all scope checks now fail until resumed.")
+    elif args.engcmd == "resume":
+        eng.resume()
+        print("[+] Engagement resumed.")
+    elif args.engcmd == "verify":
+        ok = eng.verify()
+        print(f"operations ledger: {'INTACT' if ok else 'TAMPERED'}")
+        return 0 if ok else 1
     return 0
 
 

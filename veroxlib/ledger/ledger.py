@@ -69,11 +69,27 @@ class OperationLedger:
                 continue
         return records
 
+    def _commit(self, rec: OperationRecord) -> OperationRecord:
+        """Chain, hash, write and append a record atomically-ish (fsync)."""
+        rec.prev_hash = self._records[-1].hash if self._records else GENESIS
+        rec.hash = rec.compute_hash()
+        path = Path(self.path)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(asdict(rec), default=str) + "\n")
+            f.flush()
+            try:
+                import os
+
+                os.fsync(f.fileno())
+            except (OSError, AttributeError):  # pragma: no cover - best effort durability
+                pass
+        self._records.append(rec)
+        return rec
+
     def record(self, forecast: Any, *, actor: Optional[str] = None, outcome: Optional[str] = None, note: Optional[str] = None) -> OperationRecord:
-        """Append a forecast to the ledger and return the written record."""
+        """Append a Foresight forecast to the ledger and return the written record."""
         fc = forecast.to_dict() if hasattr(forecast, "to_dict") else dict(forecast)
-        prev_hash = self._records[-1].hash if self._records else GENESIS
-        rec = OperationRecord(
+        return self._commit(OperationRecord(
             ts=datetime.now(timezone.utc).isoformat(),
             actor=actor or _safe_user(),
             run_id=get_run_id() or "-",
@@ -85,13 +101,27 @@ class OperationLedger:
             forecast=fc,
             outcome=outcome,
             note=note,
-            prev_hash=prev_hash,
-        )
-        rec.hash = rec.compute_hash()
-        with Path(self.path).open("a", encoding="utf-8") as f:
-            f.write(json.dumps(asdict(rec), default=str) + "\n")
-        self._records.append(rec)
-        return rec
+        ))
+
+    def record_event(self, *, action: str, note: Optional[str] = None, actor: Optional[str] = None,
+                     target: Optional[str] = None, outcome: Optional[str] = None) -> OperationRecord:
+        """Append a non-forecast engagement event (operation, emergency_stop, ...)."""
+        payload: Dict[str, Any] = {"event": action}
+        if target:
+            payload["target"] = target
+        return self._commit(OperationRecord(
+            ts=datetime.now(timezone.utc).isoformat(),
+            actor=actor or _safe_user(),
+            run_id=get_run_id() or "-",
+            action=action,
+            technique_ids=[],
+            score=0,
+            level="info",
+            ruleset="",
+            forecast=payload,
+            outcome=outcome,
+            note=note,
+        ))
 
     def entries(self) -> List[OperationRecord]:
         return list(self._records)

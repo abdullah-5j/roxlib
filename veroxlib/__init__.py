@@ -17,8 +17,10 @@ Importing verox configures no logging and opens no sockets.
 
 import logging
 
-from . import cli, exceptions, foresight, kb, ledger, scope
+from . import authorization, cli, engagement, exceptions, foresight, kb, ledger, scope
 from ._logging import get_run_id, new_run_id, set_run_id, setup_logger
+from .authorization import Authorization
+from .engagement import Engagement
 from .exceptions import (
     ClassificationError,
     DependencyError,
@@ -42,6 +44,10 @@ __all__ = [
     "OperationLedger",
     "Scope",
     "use_scope",
+    "Engagement",
+    "Authorization",
+    "engagement",
+    "authorization",
     "foresight",
     "ledger",
     "scope",
@@ -62,5 +68,5 @@ __all__ = [
     "__version__",
 ]
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 __author__ = "Verox"

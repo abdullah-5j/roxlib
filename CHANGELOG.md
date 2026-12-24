@@ -3,6 +3,30 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-24
+
+Repositioned as **the offline SDK for running authorized red-team engagements**,
+with detection forecasting kept first-class as the OPSEC pre-flight.
+
+### Added
+- **`Engagement`** (`veroxlib.Engagement`): the engagement spine — name/client/
+  operator/authorization metadata, an operation ledger, a Foresight pre-flight
+  (`engagement.forecast(...)` forecasts **and** records), scope-enforced
+  `record_operation`, `emergency_stop`/`resume`, and save/load persistence under a
+  working directory.
+- **`Authorization`** (`veroxlib.Authorization`): hardened scope — authorized
+  assets, explicit **exclusions** (which override assets), engagement **expiry**,
+  approved **testing windows** (e.g. `Mon-Fri 18:00-06:00`, overnight-aware), an
+  **emergency stop**, strict validation, and an append-only scope-change history.
+- **Ledger hardening**: records are now written with `flush()` + `os.fsync()` for
+  durability; a shared `_commit` path; and a `record_event` for non-forecast
+  engagement events (operations, stop/resume).
+- **CLI**: `verox engagement new|show|stop|resume|verify`.
+
+### Changed
+- Package description/README reframed around engagement management; Foresight is
+  now presented as the OPSEC pre-flight within an engagement.
+
 ## [0.1.0] - 2026-12-24
 
 Initial release — Verox Foresight, pre-execution detection forecasting.

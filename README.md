@@ -1,7 +1,7 @@
 <h1 align="center">veroxlib</h1>
 
-<p align="center"><b>Pre-execution detection forecasting for red teams.</b><br>
-Know what a defender would see — <i>before</i> you run it.</p>
+<p align="center"><b>The offline Python SDK for running authorized red-team engagements.</b><br>
+Enforce scope · forecast detection before you act · keep a tamper-evident record.</p>
 
 <p align="center">
 <a href="https://github.com/abdullah-5j/veroxlib/actions/workflows/ci.yml"><img src="https://github.com/abdullah-5j/veroxlib/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -45,6 +45,41 @@ for a in fc.alternatives:
 
 veroxlib.forecast(command=r"wevtutil cl Security").level # -> 'critical'
 veroxlib.forecast("ipconfig /all").level                 # -> 'info' (quiet)
+```
+
+## Manage an engagement
+
+veroxlib wraps the administrative lifecycle of an authorized op — scope, OPSEC
+pre-flight, and an accountable record — entirely offline:
+
+```python
+from veroxlib import Engagement
+
+eng = Engagement.create(
+    "Project Phoenix", client="Example Corp", operator="abdullah",
+    scope=["*.example.com", "10.0.0.0/8"],   # authorized assets
+    exclusions=["vpn.example.com"],          # explicit out-of-scope (overrides assets)
+    expires="2026-12-31",                    # authorization window
+    workdir="./phoenix",
+)
+
+eng.authorize("api.example.com")     # raises ScopeError if out of scope / expired / stopped
+fc = eng.forecast("T1003.001")       # OPSEC pre-flight — also recorded to the ledger
+eng.record_operation("ran recon", target="api.example.com")
+eng.emergency_stop(reason="client paused")   # kill switch: all checks fail until resume()
+eng.verify()                         # the operation ledger's hash chain is intact
+```
+
+The **Authorization** enforces assets + exclusions + expiry + testing windows +
+an emergency stop, and logs every scope change. The **operation ledger** is
+hash-chained and fsync-durable, so the engagement is a reproducible, tamper-evident
+record. From the CLI:
+
+```bash
+verox engagement new ./phoenix --name "Project Phoenix" --scope "*.example.com" --exclude vpn.example.com --expires 2026-12-31
+verox engagement show ./phoenix
+verox engagement stop ./phoenix --reason "client paused"
+verox engagement verify ./phoenix
 ```
 
 ## Install
