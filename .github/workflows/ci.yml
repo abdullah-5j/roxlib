@@ -29,11 +29,13 @@ jobs:
       - run: mypy
 
   tests:
-    name: Tests (py${{ matrix.python-version }})
+    name: Tests (py${{ matrix.python-version }} · ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        # Full Python range on Linux; the endpoints (3.11, 3.13) also on Windows
+        # and macOS to prove cross-platform behaviour (paths, encodings, locking).
         # Python 3.9 is no longer provided on ubuntu-latest (Ubuntu 26.04), so
         # pin that job to ubuntu-22.04; newer versions run on ubuntu-latest.
         include:
@@ -42,6 +44,10 @@ jobs:
           - { python-version: "3.11", os: ubuntu-latest }
           - { python-version: "3.12", os: ubuntu-latest }
           - { python-version: "3.13", os: ubuntu-latest }
+          - { python-version: "3.11", os: windows-latest }
+          - { python-version: "3.13", os: windows-latest }
+          - { python-version: "3.11", os: macos-latest }
+          - { python-version: "3.13", os: macos-latest }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
