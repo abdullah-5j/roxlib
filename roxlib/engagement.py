@@ -26,12 +26,15 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from . import foresight as _foresight
 from .authorization import Authorization
 from .exceptions import AuthorizationError, EngagementError
 from .ledger import OperationLedger, VerificationResult
+
+if TYPE_CHECKING:
+    from .evidence import Evidence, EvidenceVault
 
 MANIFEST_SCHEMA = 1
 
@@ -52,6 +55,7 @@ class Engagement:
     run_id: str = field(default_factory=lambda: uuid.uuid4().hex)  # per-process session id, independent per engagement
     metadata: Dict[str, Any] = field(default_factory=dict)
     _ledger: Optional[OperationLedger] = field(default=None, repr=False)
+    _evidence: Optional["EvidenceVault"] = field(default=None, repr=False)
 
     # ---- lifecycle ----
     @classmethod
@@ -101,6 +105,31 @@ class Engagement:
                 engagement_id=self.engagement_id, session_id=self.run_id,
             )
         return self._ledger
+
+    @property
+    def evidence(self) -> "EvidenceVault":
+        """The engagement's evidence vault (created on first access)."""
+        if self._evidence is None:
+            from .evidence import EvidenceVault
+            self._evidence = EvidenceVault(
+                root=str(Path(self.workdir) / "evidence"),
+                engagement_id=self.engagement_id, operator=self.operator,
+            )
+        return self._evidence
+
+    def add_evidence(self, file: str, **kwargs: Any) -> "Evidence":
+        """Add evidence and record the acquisition in the operation ledger.
+
+        A thin accountable wrapper over ``self.evidence.add(...)``: the blob and
+        its metadata go to the vault, and a non-reversible note that evidence was
+        captured is appended to the hash-chained ledger.
+        """
+        ev = self.evidence.add(file, **kwargs)
+        self.ledger.record_event(
+            action="evidence_added",
+            note=f"{ev.id} {ev.classification} {ev.original_filename} sha256={ev.sha256[:12]}",
+        )
+        return ev
 
     # ---- authorization guard (disk is authoritative) ----
     def _sync_authorization_from_disk(self) -> None:

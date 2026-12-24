@@ -82,6 +82,35 @@ rox engagement stop ./phoenix --reason "client paused"
 rox engagement verify ./phoenix
 ```
 
+## Evidence vault
+
+A local, offline evidence store with provenance and integrity. Nothing is ever
+collected automatically — evidence is only what you explicitly add.
+
+```python
+ev = eng.add_evidence(
+    "screenshot.png", description="admin panel",
+    classification="confidential", tags=["web", "auth"],
+)
+ev.sha256                               # integrity hash (plaintext)
+eng.evidence.verify(ev.id)              # recompute from disk; detects tamper / missing
+eng.evidence.relate_finding(ev.id, "F-001")
+eng.evidence.archive("phoenix-evidence.zip")   # portable, self-describing bundle
+```
+
+Every item carries operator, timestamp, size, content type, SHA-256 and a
+classification; identical content is **deduplicated** (stored once); odd or
+hostile filenames are sanitised; and `add_evidence` appends an `evidence_added`
+entry to the hash-chained ledger. Optional at-rest encryption needs the `vault`
+extra (`pip install roxlib[vault]`) and an operator-held key. Export can redact
+secrets/PII (`export_file(..., redact=True)`). From the CLI:
+
+```bash
+rox evidence add ./phoenix screenshot.png --description "admin panel" --classification confidential --tag web
+rox evidence list ./phoenix
+rox evidence verify ./phoenix
+```
+
 ## Install
 
 ```bash

@@ -3,6 +3,34 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-24
+
+Phase 2 — the **Evidence Vault**: a local, offline-first, accountable store for
+engagement evidence.
+
+### Added
+- `roxlib.evidence` subsystem (`Evidence`, `EvidenceVault`) and `eng.evidence` /
+  `eng.add_evidence(...)`. Adding evidence also appends an `evidence_added` entry
+  to the engagement's hash-chained ledger.
+- **Provenance** on every item: unique id, engagement id, operator, acquisition
+  timestamp, original filename, size, content type, SHA-256, classification
+  (`public`/`internal`/`confidential`/`secret`), tags, and finding links.
+- **Integrity**: streamed SHA-256 (large files never load whole); `verify()` /
+  `verify_all()` recompute from disk and detect tamper or a missing blob.
+- **Deduplication**: identical content is stored once and later adds are recorded
+  as `duplicate_of` the original.
+- **Safety**: hostile/odd filenames are sanitised before storage; unique per-item
+  directories mean a stored blob is never overwritten; nothing is ever collected
+  automatically — evidence is only what an operator explicitly adds.
+- **Optional at-rest encryption** via `roxlib[vault]` (`cryptography`/Fernet) with
+  an operator-supplied key; the plaintext hash is still what's verified.
+- **Redaction** (`redact_text` / `redact_bytes`) for secrets and PII, usable on
+  export (`export_file(..., redact=True)`); binary content is left unchanged.
+- **Retention** helpers and `vault.expired(at=...)` (roxlib never auto-deletes).
+- **Portable archive**: `vault.archive(dest.zip)` writes a self-describing bundle
+  (metadata manifest + blobs).
+- CLI: `rox evidence add|list|show|verify`.
+
 ## [0.2.1] - 2026-12-24
 
 Reliability milestone (Phase 1). Fixes four confirmed persistence/integrity bugs

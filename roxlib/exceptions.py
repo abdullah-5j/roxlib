@@ -43,6 +43,10 @@ class LedgerError(RoxError):
     """A ledger could not be read, or is in an unexpected/unsupported state."""
 
 
+class EvidenceError(RoxError):
+    """Evidence could not be added, read, verified, or exported."""
+
+
 class DependencyError(RoxError, RuntimeError):
     """A required optional dependency (extra) is missing."""
 
@@ -57,5 +61,6 @@ __all__ = [
     "AuthorizationError",
     "EngagementError",
     "LedgerError",
+    "EvidenceError",
     "DependencyError",
 ]

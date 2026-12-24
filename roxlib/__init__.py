@@ -1,29 +1,34 @@
-"""rox — pre-execution detection forecasting for red teams.
+"""roxlib — an offline SDK for running authorized red-team engagements.
 
-    from roxlib import forecast
-    fc = forecast("T1003.001")                  # or forecast(command="reg save hklm\\sam o")
-    print(fc.level, fc.score)                    # e.g. "high 62"
-    for r in fc.matched_rules: print(r.level, r.title)
-    for a in fc.alternatives: print(a.option, a.expected_delta)
+    from roxlib import Engagement
+    eng = Engagement.create("Phoenix", client="ACME", operator="abdullah",
+                            scope=["*.acme.test"], exclusions=["vpn.acme.test"])
+    eng.add_evidence("screenshot.png", description="admin panel", classification="confidential")
+    fc = eng.forecast("T1003.001")               # OPSEC pre-flight before you act
+    print(eng.summary())
 
-Roxlib models the *telemetry* a planned offensive action emits (ATT&CK technique
--> data components -> Sysmon/Windows Security events), predicts which detection
-rules would fire, scores detectability (explainably), and suggests quieter
-alternatives — before execution. It is advisory: it executes nothing and
-generates no evasion payloads, which also makes it a purple-team bridge.
+roxlib gives an operator one accountable place for the administrative lifecycle of
+an authorized engagement: scope/authorization enforcement (assets, exclusions,
+expiry, testing windows, emergency stop), a tamper-evident hash-chained operation
+ledger, a local evidence vault (integrity, attribution, optional encryption,
+redaction, portable archives), and a pre-execution detection *forecast* that
+estimates how loud a planned action is before it runs.
 
-Importing rox configures no logging and opens no sockets.
+It is advisory and administrative: it executes no attacks and generates no
+evasion payloads. Importing roxlib configures no logging and opens no sockets.
 """
 
 import logging
 
-from . import authorization, cli, engagement, exceptions, foresight, kb, ledger, scope
+from . import authorization, cli, engagement, evidence, exceptions, foresight, kb, ledger, scope
 from ._logging import get_run_id, new_run_id, set_run_id, setup_logger
 from .authorization import Authorization
 from .engagement import Engagement
+from .evidence import Evidence, EvidenceVault, redact_text
 from .exceptions import (
     ClassificationError,
     DependencyError,
+    EvidenceError,
     KnowledgeError,
     RoxError,
     RulesetError,
@@ -46,8 +51,12 @@ __all__ = [
     "use_scope",
     "Engagement",
     "Authorization",
+    "Evidence",
+    "EvidenceVault",
+    "redact_text",
     "engagement",
     "authorization",
+    "evidence",
     "foresight",
     "ledger",
     "scope",
@@ -64,9 +73,10 @@ __all__ = [
     "ClassificationError",
     "RulesetError",
     "ScopeError",
+    "EvidenceError",
     "DependencyError",
     "__version__",
 ]
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"
 __author__ = "abdullah-5j"

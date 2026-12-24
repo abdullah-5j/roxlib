@@ -69,6 +69,18 @@ def _build_parser() -> argparse.ArgumentParser:
     eng.add_argument("--authorization", default=None, help="Reference to the authorization document")
     eng.add_argument("--reason", default="", help="Reason (for stop)")
 
+    ev = sub.add_parser("evidence", help="Manage the engagement's evidence vault")
+    ev.add_argument("evcmd", choices=["add", "list", "show", "verify"])
+    ev.add_argument("workdir", help="Engagement working directory")
+    ev.add_argument("file", nargs="?", help="File to add, or an evidence id (show/verify)")
+    ev.add_argument("--description", default="")
+    ev.add_argument("--classification", default="confidential",
+                    help="public | internal | confidential | secret")
+    ev.add_argument("--tag", action="append", default=None, help="Tag (repeatable)")
+    ev.add_argument("--note", default=None)
+    ev.add_argument("--operator", default=None)
+    ev.add_argument("--json", action="store_true")
+
     kb = sub.add_parser("kb", help="Knowledge-base tooling: ATT&CK/Sigma coverage, scaffold")
     kb.add_argument("kbcmd", choices=["coverage", "scaffold", "attack-stats"])
     kb.add_argument("out", nargs="?", default=None, help="Output path (for scaffold)")
@@ -97,6 +109,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0 if ok else 1
     if args.cmd == "engagement":
         return _cmd_engagement(args)
+    if args.cmd == "evidence":
+        return _cmd_evidence(args)
     if args.cmd == "kb":
         return _cmd_kb(args)
 
@@ -243,6 +257,68 @@ def _cmd_engagement(args) -> int:
         print(f"operations ledger: {'INTACT' if ok else 'TAMPERED'}")
         return 0 if ok else 1
     return 0
+
+
+def _cmd_evidence(args) -> int:
+    from .engagement import Engagement
+    from .exceptions import EngagementError, EvidenceError
+
+    try:
+        eng = Engagement.load(args.workdir)
+    except EngagementError as exc:
+        print(f"[-] {exc}")
+        return 2
+    vault = eng.evidence
+
+    try:
+        if args.evcmd == "add":
+            if not args.file:
+                print("[-] evidence add needs a file path")
+                return 2
+            ev = eng.add_evidence(
+                args.file, description=args.description, classification=args.classification,
+                tags=args.tag, note=args.note, operator=args.operator,
+            )
+            dup = f" [duplicate of {ev.duplicate_of[:12]}]" if ev.duplicate_of else ""
+            print(f"[+] Added {ev.id[:12]} {ev.classification} {ev.original_filename} "
+                  f"({ev.size} bytes, sha256 {ev.sha256[:12]}){dup}")
+            return 0
+
+        if args.evcmd == "list":
+            items = vault.list()
+            if args.json:
+                print(json.dumps([e.to_dict() for e in items], indent=2))
+                return 0
+            if not items:
+                print("(no evidence)")
+                return 0
+            for e in items:
+                dup = " dup" if e.duplicate_of else ""
+                print(f"{e.id[:12]} {e.classification:12} {e.original_filename}{dup}  {e.description}")
+            return 0
+
+        if args.evcmd == "show":
+            if not args.file:
+                print("[-] evidence show needs an evidence id")
+                return 2
+            print(json.dumps(vault.get(args.file).to_dict(), indent=2))
+            return 0
+
+        # verify
+        if args.file:
+            ok = vault.verify(args.file)
+            print(f"{args.file[:12]}: {'VERIFIED' if ok else 'FAILED'}")
+            return 0 if ok else 1
+        results = vault.verify_all()
+        if not results:
+            print("(no evidence)")
+            return 0
+        for eid, ok in results.items():
+            print(f"{eid[:12]}: {'VERIFIED' if ok else 'FAILED'}")
+        return 0 if all(results.values()) else 1
+    except EvidenceError as exc:
+        print(f"[-] {exc}")
+        return 2
 
 
 __all__ = ["main"]

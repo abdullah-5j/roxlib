@@ -32,8 +32,14 @@ Legend: ✅ done & verified · 🟡 partial · ⬜ pending · ⛔ out of scope.
 **Gate after Phase 1:** 104 tests pass · ~88% coverage · ruff/mypy/bandit clean ·
 builds to wheel+sdist. (Confirm the live numbers in the final report.)
 
-## Phase 2 — Evidence management (target 0.3.0) — ⬜ pending
-`roxlib/evidence/` — vault, integrity, redaction, retention, export; `eng.evidence`.
+## Phase 2 — Evidence management (target 0.3.0) — ✅ complete & verified
+`roxlib/evidence/` — `models`, `integrity` (streamed SHA-256), `redaction`,
+`retention`, `export` (portable zip), `vault`. `eng.evidence` + `eng.add_evidence`
+(logs an `evidence_added` ledger entry). Provenance, integrity verify, dedup,
+filename sanitisation, optional Fernet encryption (`roxlib[vault]`), redaction on
+export, retention queries, portable archive, and `rox evidence` CLI.
+Tests: `test_evidence_vault.py`, `test_evidence_encryption.py`,
+`test_evidence_redaction.py`.
 
 ## Phase 3 — Cleanup accountability (target 0.4.0) — ⬜ pending
 `roxlib/cleanup/` — register/verify temporary changes; closure BLOCKED until

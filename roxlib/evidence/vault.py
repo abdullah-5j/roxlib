@@ -1,0 +1,289 @@
+"""The evidence vault: a local, append-only store of engagement evidence.
+
+Each engagement owns one vault directory::
+
+    <workdir>/evidence/
+        index.jsonl              one JSON metadata record per piece of evidence
+        blobs/<id>/<safe-name>   the stored file (or <name>.enc when encrypted)
+
+Design choices that make it accountable and safe:
+
+* every item gets a unique id, so a stored blob is never overwritten;
+* the sha256 of the *plaintext* is recorded, so integrity holds with or without
+  encryption and identical files are detected as duplicates (stored once);
+* metadata is appended, never rewritten in place;
+* nothing is collected automatically — evidence is only what an operator adds;
+* large files are hashed and copied in chunks.
+
+Encryption is optional and requires the ``roxlib[vault]`` extra (``cryptography``)
+plus an operator-supplied key.
+"""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import os
+import re
+import shutil
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from ..exceptions import DependencyError, EvidenceError
+from .integrity import sha256_bytes, sha256_file
+from .models import CLASSIFICATIONS, DEFAULT_CLASSIFICATION, Evidence
+from .retention import is_expired, retain_until
+
+_UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _safe_name(name: str) -> str:
+    """Reduce an arbitrary (possibly hostile) filename to a safe stored name."""
+    base = os.path.basename(name or "").replace("\x00", "")
+    base = _UNSAFE.sub("_", base).strip("._")
+    return base[:128] or "evidence.bin"
+
+
+def _load_fernet(key: Any) -> Any:
+    try:
+        from cryptography.fernet import Fernet
+    except ImportError as exc:  # pragma: no cover - exercised only without the extra
+        raise DependencyError(
+            "encrypted evidence requires the 'cryptography' package; install roxlib[vault]"
+        ) from exc
+    if key is None:
+        raise EvidenceError("encryption requires a key (generate one with EvidenceVault.new_key())")
+    try:
+        return Fernet(key)
+    except (ValueError, TypeError) as exc:
+        raise EvidenceError(f"invalid encryption key: {exc}") from exc
+
+
+@dataclass
+class EvidenceVault:
+    """Evidence store bound to one engagement's working directory."""
+
+    root: str
+    engagement_id: str = ""
+    operator: str = ""
+    _records: List[Evidence] = field(default_factory=list, repr=False)
+
+    def __post_init__(self) -> None:
+        Path(self.root).mkdir(parents=True, exist_ok=True)
+        (Path(self.root) / "blobs").mkdir(exist_ok=True)
+        self._load()
+
+    # -- key management ---------------------------------------------------
+    @staticmethod
+    def new_key() -> bytes:
+        """Generate a fresh encryption key (requires the ``vault`` extra)."""
+        try:
+            from cryptography.fernet import Fernet
+        except ImportError as exc:  # pragma: no cover
+            raise DependencyError("install roxlib[vault] to use encryption") from exc
+        return Fernet.generate_key()
+
+    # -- persistence ------------------------------------------------------
+    @property
+    def _index(self) -> Path:
+        return Path(self.root) / "index.jsonl"
+
+    def _load(self) -> None:
+        self._records = []
+        if not self._index.is_file():
+            return
+        for line in self._index.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                self._records.append(Evidence.from_dict(json.loads(line)))
+            except (json.JSONDecodeError, KeyError) as exc:
+                raise EvidenceError(f"corrupt evidence index: {exc}") from exc
+
+    def _append(self, ev: Evidence) -> None:
+        with open(self._index, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(ev.to_dict(), ensure_ascii=False) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        self._records.append(ev)
+
+    def _rewrite(self) -> None:
+        """Atomically rewrite the whole index (used when metadata changes)."""
+        tmp = self._index.with_suffix(".jsonl.tmp")
+        with open(tmp, "w", encoding="utf-8") as fh:
+            for ev in self._records:
+                fh.write(json.dumps(ev.to_dict(), ensure_ascii=False) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, self._index)
+
+    # -- adding -----------------------------------------------------------
+    def add(
+        self,
+        file: str,
+        *,
+        description: str = "",
+        classification: str = DEFAULT_CLASSIFICATION,
+        tags: Optional[List[str]] = None,
+        content_type: Optional[str] = None,
+        operator: Optional[str] = None,
+        note: Optional[str] = None,
+        finding_ids: Optional[List[str]] = None,
+        retain_days: Optional[int] = None,
+        encrypt: bool = False,
+        key: Any = None,
+    ) -> Evidence:
+        """Add a file to the vault and return its :class:`Evidence` record."""
+        src = Path(file)
+        if not src.is_file():
+            raise EvidenceError(f"not a file: {file}")
+        if classification not in CLASSIFICATIONS:
+            raise EvidenceError(
+                f"unknown classification {classification!r}; expected one of {CLASSIFICATIONS}"
+            )
+
+        digest = sha256_file(src)
+        size = src.stat().st_size
+
+        existing = next((r for r in self._records if r.sha256 == digest), None)
+        ev_id = uuid.uuid4().hex
+
+        if existing is not None:
+            # Identical content already stored: record the metadata but share the blob.
+            stored_path, encrypted = existing.stored_path, existing.encrypted
+            duplicate_of: Optional[str] = existing.id
+        else:
+            safe = _safe_name(src.name)
+            rel_dir = Path("blobs") / ev_id
+            (Path(self.root) / rel_dir).mkdir(parents=True, exist_ok=True)
+            if encrypt:
+                fernet = _load_fernet(key)
+                token = fernet.encrypt(src.read_bytes())
+                rel = rel_dir / (safe + ".enc")
+                (Path(self.root) / rel).write_bytes(token)
+                encrypted = True
+            else:
+                rel = rel_dir / safe
+                with open(src, "rb") as rfh, open(Path(self.root) / rel, "wb") as wfh:
+                    shutil.copyfileobj(rfh, wfh, length=1024 * 1024)
+                encrypted = False
+            stored_path = str(rel).replace(os.sep, "/")
+            duplicate_of = None
+
+        ev = Evidence(
+            id=ev_id,
+            engagement_id=self.engagement_id,
+            description=description,
+            original_filename=src.name,
+            stored_path=stored_path,
+            size=size,
+            sha256=digest,
+            acquired_at=_now_iso(),
+            operator=operator or self.operator,
+            content_type=content_type or mimetypes.guess_type(src.name)[0] or "application/octet-stream",
+            classification=classification,
+            tags=list(tags or []),
+            finding_ids=list(finding_ids or []),
+            duplicate_of=duplicate_of,
+            encrypted=encrypted,
+            retain_until=retain_until(retain_days) if retain_days else None,
+            note=note,
+        )
+        self._append(ev)
+        return ev
+
+    # -- querying ---------------------------------------------------------
+    def get(self, evidence_id: str) -> Evidence:
+        for r in self._records:
+            if r.id == evidence_id:
+                return r
+        raise EvidenceError(f"no such evidence: {evidence_id}")
+
+    def list(self, *, classification: Optional[str] = None, tag: Optional[str] = None) -> List[Evidence]:
+        out = list(self._records)
+        if classification is not None:
+            out = [r for r in out if r.classification == classification]
+        if tag is not None:
+            out = [r for r in out if tag in r.tags]
+        return out
+
+    def search(self, query: str) -> List[Evidence]:
+        q = query.lower()
+        return [
+            r for r in self._records
+            if q in r.description.lower()
+            or q in r.original_filename.lower()
+            or any(q in t.lower() for t in r.tags)
+            or (r.note and q in r.note.lower())
+        ]
+
+    def expired(self, *, at: Optional[datetime] = None) -> List[Evidence]:
+        return [r for r in self._records if is_expired(r.retain_until, at=at)]
+
+    def __len__(self) -> int:
+        return len(self._records)
+
+    # -- integrity --------------------------------------------------------
+    def verify(self, evidence_id: str, *, key: Any = None) -> bool:
+        """Recompute the stored blob's hash and compare to the record."""
+        ev = self.get(evidence_id)
+        blob = Path(self.root) / ev.stored_path
+        if not blob.is_file():
+            return False
+        if ev.encrypted:
+            fernet = _load_fernet(key)
+            try:
+                plain = fernet.decrypt(blob.read_bytes())
+            except Exception:  # noqa: BLE001 - any decrypt failure means not verified
+                return False
+            return sha256_bytes(plain) == ev.sha256
+        return sha256_file(blob) == ev.sha256
+
+    def verify_all(self, *, key: Any = None) -> Dict[str, bool]:
+        return {r.id: self.verify(r.id, key=key) for r in self._records}
+
+    # -- relationships ----------------------------------------------------
+    def relate_finding(self, evidence_id: str, finding_id: str) -> Evidence:
+        ev = self.get(evidence_id)
+        if finding_id not in ev.finding_ids:
+            ev.finding_ids.append(finding_id)
+            self._rewrite()
+        return ev
+
+    # -- export -----------------------------------------------------------
+    def export_file(self, evidence_id: str, dest: str, *, redact: bool = False, key: Any = None) -> str:
+        """Copy one stored blob out to ``dest`` (decrypting if needed).
+
+        With ``redact=True`` text content is passed through the redactor; binary
+        content is copied unchanged.
+        """
+        from .redaction import redact_bytes
+
+        ev = self.get(evidence_id)
+        blob = Path(self.root) / ev.stored_path
+        if not blob.is_file():
+            raise EvidenceError(f"stored blob missing for {evidence_id}")
+        if ev.encrypted:
+            data = _load_fernet(key).decrypt(blob.read_bytes())
+        else:
+            data = blob.read_bytes()
+        if redact:
+            data = redact_bytes(data)
+        out = Path(dest)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(data)
+        return str(out)
+
+    def archive(self, dest_zip: str, *, include_blobs: bool = True) -> str:
+        """Write a portable zip of the whole vault (metadata + blobs)."""
+        from .export import build_archive
+
+        return build_archive(Path(self.root), self._records, dest_zip, include_blobs=include_blobs)
