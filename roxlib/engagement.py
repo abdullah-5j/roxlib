@@ -185,6 +185,31 @@ class Engagement:
         """Record a retest result for a finding (updates status accordingly)."""
         return self.findings.retest(finding_id, outcome, **kwargs)
 
+    def assign_finding(self, finding_id: str, operator: str) -> "Finding":
+        """Assign a finding to an operator (logged to the ledger)."""
+        return self.findings.assign(finding_id, operator)
+
+    def assign_cleanup(self, item_id: str, operator: str) -> "CleanupItem":
+        """Assign a cleanup item to an operator (logged to the ledger)."""
+        return self.cleanup.assign(item_id, operator)
+
+    def set_operator(self, operator: str) -> None:
+        """Change the lead operator (e.g. a shift handover); logged and persisted."""
+        old = self.operator
+        self.operator = operator
+        self.save()
+        self.ledger.record_event(action="operator_changed", note=f"{old or '-'} -> {operator}")
+
+    def handover(self, *, redact: bool = False) -> str:
+        """A human-readable handover summary for the next operator."""
+        from .collaboration import build_handover, format_handover
+        return format_handover(build_handover(self, redact=redact))
+
+    def handover_data(self, *, redact: bool = False) -> Dict[str, Any]:
+        """The handover summary as structured data."""
+        from .collaboration import build_handover
+        return build_handover(self, redact=redact)
+
     def report(self, *, fmt: str = "markdown", audience: str = "technical",
                redact: bool = False) -> str:
         """Render a deliverable from the engagement record.

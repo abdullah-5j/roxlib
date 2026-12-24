@@ -151,6 +151,13 @@ class CleanupTracker:
         self._emit("cleanup_waived", f"{it.id} {it.description}: {reason}")
         return it
 
+    def assign(self, item_id: str, assignee: str, *, by: str = "") -> CleanupItem:
+        it = self._get(item_id)
+        it.assignee = assignee
+        self._rewrite()
+        self._emit("cleanup_assigned", f"{it.id} -> {assignee or 'unassigned'}")
+        return it
+
     # -- queries ----------------------------------------------------------
     def get(self, item_id: str) -> CleanupItem:
         return self._get(item_id)

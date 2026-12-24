@@ -66,7 +66,12 @@ is the full record with evidence links. Redaction of free text via the evidence
 redactor. `rox report` CLI. Tests: `test_reporting.py`.
 Still optional/pending for a later pass: CSV/PDF/DOCX exporters.
 
-## Phase 6 — Collaboration/handover (target 0.7.0) — ⬜ pending
+## Phase 6 — Collaboration/handover (target 0.7.0) — ✅ complete & verified
+`roxlib/collaboration/` — `handover` (build + format). `assignee` on findings &
+cleanup; `eng.assign_finding` / `eng.assign_cleanup` / `eng.set_operator`;
+`eng.handover()` / `eng.handover_data()` group open work by owner, flag
+unassigned, surface emergency-stop + ledger status, with redaction. `rox
+handover` + `finding/cleanup assign` CLI. Tests: `test_collaboration.py`.
 
 ## Cross-cutting — 🟡 partial
 - CLI: `engagement`/`evidence`/`findings`/`cleanup`/`report`/`doctor` hierarchy,

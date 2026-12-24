@@ -71,7 +71,7 @@ def _build_parser() -> argparse.ArgumentParser:
     eng.add_argument("--force", action="store_true", help="Close despite outstanding cleanup (needs --reason)")
 
     cl = sub.add_parser("cleanup", help="Track authorized temporary changes and gate closure")
-    cl.add_argument("clcmd", choices=["register", "list", "restore", "verify", "waive", "summary"])
+    cl.add_argument("clcmd", choices=["register", "list", "restore", "verify", "waive", "assign", "summary"])
     cl.add_argument("workdir", help="Engagement working directory")
     cl.add_argument("item", nargs="?", help="Cleanup item id (restore/verify/waive)")
     cl.add_argument("--description", default="")
@@ -82,6 +82,7 @@ def _build_parser() -> argparse.ArgumentParser:
     cl.add_argument("--optional", action="store_true", help="Not mandatory for closure")
     cl.add_argument("--verify-required", dest="verify_required", action="store_true")
     cl.add_argument("--by", default="")
+    cl.add_argument("--to", dest="to", default="", help="Operator to assign to (for assign)")
     cl.add_argument("--reason", default="", help="Reason (for waive)")
     cl.add_argument("--note", default=None)
     cl.add_argument("--json", action="store_true")
@@ -99,7 +100,7 @@ def _build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--json", action="store_true")
 
     fd = sub.add_parser("finding", help="Manage engagement findings")
-    fd.add_argument("fdcmd", choices=["add", "list", "show", "status", "retest", "link"])
+    fd.add_argument("fdcmd", choices=["add", "list", "show", "status", "retest", "link", "assign"])
     fd.add_argument("workdir", help="Engagement working directory")
     fd.add_argument("item", nargs="?", help="Finding id (show/status/retest/link)")
     fd.add_argument("--title", default="")
@@ -113,6 +114,7 @@ def _build_parser() -> argparse.ArgumentParser:
     fd.add_argument("--status", default=None, help="Set status (for 'status')")
     fd.add_argument("--outcome", default=None, help="remediated | still_vulnerable | not_tested (for 'retest')")
     fd.add_argument("--evidence", default=None, help="Evidence id (for 'link')")
+    fd.add_argument("--to", dest="to", default="", help="Operator to assign to (for 'assign')")
     fd.add_argument("--by", default="")
     fd.add_argument("--note", default=None)
     fd.add_argument("--no-dedup", dest="no_dedup", action="store_true", help="Do not merge duplicates")
@@ -124,6 +126,11 @@ def _build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--audience", default="technical", help="executive | technical")
     rp.add_argument("--redact", action="store_true", help="Redact secrets/PII from free text")
     rp.add_argument("--out", default=None, help="Write to this file (format inferred from extension)")
+
+    ho = sub.add_parser("handover", help="Print a handover summary for the next operator")
+    ho.add_argument("workdir", help="Engagement working directory")
+    ho.add_argument("--redact", action="store_true", help="Redact secrets/PII from free text")
+    ho.add_argument("--json", action="store_true")
 
     kb = sub.add_parser("kb", help="Knowledge-base tooling: ATT&CK/Sigma coverage, scaffold")
     kb.add_argument("kbcmd", choices=["coverage", "scaffold", "attack-stats"])
@@ -161,6 +168,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return _cmd_finding(args)
     if args.cmd == "report":
         return _cmd_report(args)
+    if args.cmd == "handover":
+        return _cmd_handover(args)
     if args.cmd == "kb":
         return _cmd_kb(args)
 
@@ -421,7 +430,8 @@ def _cmd_cleanup(args) -> int:
             for i in items:
                 mark = "" if i.mandatory else " [optional]"
                 need = " [needs verify]" if i.requires_verification() else ""
-                print(f"{i.id[:12]} {i.status:9} {i.change_type:8} {i.description}{mark}{need}")
+                asg = f" @{i.assignee}" if i.assignee else ""
+                print(f"{i.id[:12]} {i.status:9} {i.change_type:8} {i.description}{mark}{need}{asg}")
             return 0
 
         # transitions
@@ -432,6 +442,10 @@ def _cmd_cleanup(args) -> int:
             it = tr.restore(args.item, by=args.by, note=args.note)
         elif args.clcmd == "verify":
             it = tr.verify(args.item, by=args.by)
+        elif args.clcmd == "assign":
+            it = tr.assign(args.item, args.to, by=args.by)
+            print(f"[+] {it.id[:12]} assigned to {args.to or '(unassigned)'}")
+            return 0
         else:  # waive
             if not args.reason:
                 print("[-] cleanup waive needs --reason")
@@ -481,7 +495,8 @@ def _cmd_finding(args) -> int:
             for f in items:
                 ev = f" ev:{len(f.evidence_ids)}" if f.evidence_ids else ""
                 occ = f" x{f.occurrences}" if f.occurrences > 1 else ""
-                print(f"{f.id[:12]} {f.severity:8} {f.status:14} {f.title}{occ}{ev}")
+                asg = f" @{f.assignee}" if f.assignee else ""
+                print(f"{f.id[:12]} {f.severity:8} {f.status:14} {f.title}{occ}{ev}{asg}")
             return 0
 
         if args.fdcmd == "show":
@@ -500,6 +515,10 @@ def _cmd_finding(args) -> int:
                 print("[-] finding status needs --status")
                 return 2
             f = store.set_status(args.item, args.status, by=args.by)
+        elif args.fdcmd == "assign":
+            f = store.assign(args.item, args.to, by=args.by)
+            print(f"[+] {f.id[:12]} assigned to {args.to or '(unassigned)'}")
+            return 0
         elif args.fdcmd == "retest":
             if not args.outcome:
                 print("[-] finding retest needs --outcome")
@@ -519,6 +538,24 @@ def _cmd_finding(args) -> int:
     except FindingError as exc:
         print(f"[-] {exc}")
         return 2
+
+
+def _cmd_handover(args) -> int:
+    import json as _json
+
+    from .engagement import Engagement
+    from .exceptions import EngagementError
+
+    try:
+        eng = Engagement.load(args.workdir)
+    except EngagementError as exc:
+        print(f"[-] {exc}")
+        return 2
+    if args.json:
+        print(_json.dumps(eng.handover_data(redact=args.redact), indent=2, default=str))
+    else:
+        print(eng.handover(redact=args.redact))
+    return 0
 
 
 def _cmd_report(args) -> int:

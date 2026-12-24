@@ -196,6 +196,28 @@ rox report ./phoenix --audience executive
 rox report ./phoenix --audience technical --redact --out phoenix-technical.html
 ```
 
+## Collaboration & handover
+
+Assign findings and cleanup to operators, change the lead on a shift change, and
+produce a handover summary for whoever picks the engagement up next.
+
+```python
+eng.assign_finding(f.id, "sara")
+eng.assign_cleanup(c.id, "omar")
+eng.set_operator("sara")                  # new lead operator (logged)
+print(eng.handover())                     # who owns what, what's unassigned, what's open
+```
+
+The handover groups open findings by assignee and outstanding cleanup by owner,
+flags how much is unassigned, and surfaces emergency-stop and ledger status —
+with optional redaction. From the CLI:
+
+```bash
+rox finding assign ./phoenix <id> --to sara
+rox cleanup assign ./phoenix <id> --to omar
+rox handover ./phoenix
+```
+
 ## Install
 
 ```bash

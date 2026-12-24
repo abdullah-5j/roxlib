@@ -173,6 +173,14 @@ class FindingStore:
         self._emit("finding_status_changed", f"{f.id} -> {status}{f' by {by}' if by else ''}")
         return f
 
+    def assign(self, finding_id: str, assignee: str, *, by: str = "") -> Finding:
+        f = self.get(finding_id)
+        f.assignee = assignee
+        f.updated_at = _now_iso()
+        self._rewrite()
+        self._emit("finding_assigned", f"{f.id} -> {assignee or 'unassigned'}")
+        return f
+
     def link_evidence(self, finding_id: str, evidence_id: str) -> Finding:
         f = self.get(finding_id)
         if evidence_id not in f.evidence_ids:

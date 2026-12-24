@@ -38,6 +38,7 @@ class CleanupItem:
     target: str = ""
     mandatory: bool = True
     verify_required: bool = False
+    assignee: str = ""
     status: str = CleanupStatus.PENDING.value
     restored_at: Optional[str] = None
     restored_by: Optional[str] = None
@@ -79,6 +80,7 @@ class CleanupItem:
             "target": self.target,
             "mandatory": self.mandatory,
             "verify_required": self.verify_required,
+            "assignee": self.assignee,
             "status": self.status,
             "restored_at": self.restored_at,
             "restored_by": self.restored_by,
@@ -101,6 +103,7 @@ class CleanupItem:
             target=str(d.get("target", "")),
             mandatory=bool(d.get("mandatory", True)),
             verify_required=bool(d.get("verify_required", False)),
+            assignee=str(d.get("assignee", "")),
             status=str(d.get("status", CleanupStatus.PENDING.value)),
             restored_at=d.get("restored_at"),
             restored_by=d.get("restored_by"),

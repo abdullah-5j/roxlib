@@ -24,6 +24,7 @@ from . import (
     authorization,
     cleanup,
     cli,
+    collaboration,
     engagement,
     evidence,
     exceptions,
@@ -84,6 +85,7 @@ __all__ = [
     "cleanup",
     "findings",
     "reporting",
+    "collaboration",
     "foresight",
     "ledger",
     "scope",
@@ -107,5 +109,5 @@ __all__ = [
     "__version__",
 ]
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 __author__ = "abdullah-5j"

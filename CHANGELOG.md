@@ -3,6 +3,24 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-25
+
+Phase 6 — **Collaboration / handover**: operator assignments and a handover
+summary so an engagement can pass cleanly between operators.
+
+### Added
+- An **assignee** on findings and cleanup items, with `eng.assign_finding(id,
+  operator)` / `eng.assign_cleanup(id, operator)` (both logged to the ledger).
+- `eng.set_operator(name)` to change the lead operator on a shift handover
+  (persisted; logged as `operator_changed`).
+- `roxlib.collaboration` + `eng.handover()` / `eng.handover_data()`: a summary
+  that shows the lead operator, emergency-stop state, open findings grouped by
+  assignee, outstanding cleanup grouped by owner, how much is **unassigned**, and
+  ledger status — with optional redaction. Resolved findings and cleanup are
+  excluded.
+- CLI: `rox handover <workdir>`, plus `rox finding assign` and `rox cleanup
+  assign` (`--to <operator>`); `list` output now shows `@assignee`.
+
 ## [0.6.0] - 2026-12-25
 
 Phase 5 — **Reporting**: client-ready deliverables from the engagement record.

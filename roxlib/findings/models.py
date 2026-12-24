@@ -81,6 +81,7 @@ class Finding:
     cwe: Optional[str] = None
     evidence_ids: List[str] = field(default_factory=list)
     tags: List[str] = field(default_factory=list)
+    assignee: str = ""
     occurrences: int = 1
     dedup_key: str = ""
     retests: List[RetestResult] = field(default_factory=list)
@@ -105,6 +106,7 @@ class Finding:
             "cwe": self.cwe,
             "evidence_ids": list(self.evidence_ids),
             "tags": list(self.tags),
+            "assignee": self.assignee,
             "occurrences": self.occurrences,
             "dedup_key": self.dedup_key,
             "retests": [r.to_dict() for r in self.retests],
@@ -128,6 +130,7 @@ class Finding:
             cwe=d.get("cwe"),
             evidence_ids=list(d.get("evidence_ids", []) or []),
             tags=list(d.get("tags", []) or []),
+            assignee=str(d.get("assignee", "")),
             occurrences=int(d.get("occurrences", 1)),
             dedup_key=str(d.get("dedup_key", "")),
             retests=[RetestResult.from_dict(r) for r in (d.get("retests", []) or [])],
