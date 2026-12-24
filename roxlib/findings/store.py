@@ -93,6 +93,7 @@ class FindingStore:
     ) -> Finding:
         """Add a finding. By default, an identical issue (same normalised title +
         affected asset) is merged into the existing one rather than duplicated."""
+        self._load()  # reconcile with disk so a stale session can't drop others' records
         if not title:
             raise FindingError("a finding needs a title")
         if severity not in SEVERITIES:
@@ -166,6 +167,7 @@ class FindingStore:
     def set_status(self, finding_id: str, status: str, *, by: str = "") -> Finding:
         if status not in _STATUS_VALUES:
             raise FindingError(f"unknown status {status!r}; expected one of {_STATUS_VALUES}")
+        self._load()
         f = self.get(finding_id)
         f.status = status
         f.updated_at = _now_iso()
@@ -174,6 +176,7 @@ class FindingStore:
         return f
 
     def assign(self, finding_id: str, assignee: str, *, by: str = "") -> Finding:
+        self._load()
         f = self.get(finding_id)
         f.assignee = assignee
         f.updated_at = _now_iso()
@@ -182,6 +185,7 @@ class FindingStore:
         return f
 
     def link_evidence(self, finding_id: str, evidence_id: str) -> Finding:
+        self._load()
         f = self.get(finding_id)
         if evidence_id not in f.evidence_ids:
             f.evidence_ids.append(evidence_id)
@@ -193,6 +197,7 @@ class FindingStore:
     def retest(self, finding_id: str, outcome: str, *, by: str = "", note: Optional[str] = None) -> Finding:
         if outcome not in RETEST_OUTCOMES:
             raise FindingError(f"unknown retest outcome {outcome!r}; expected one of {RETEST_OUTCOMES}")
+        self._load()
         f = self.get(finding_id)
         f.retests.append(RetestResult(at=_now_iso(), outcome=outcome, by=by, note=note))
         if outcome == "remediated":

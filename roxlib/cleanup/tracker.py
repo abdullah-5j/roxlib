@@ -69,6 +69,10 @@ class CleanupTracker:
         if self.on_event is not None:
             self.on_event(action, note)
 
+    def reload(self) -> None:
+        """Re-read the cleanup log from disk (drops no persisted state)."""
+        self._load()
+
     # -- registration -----------------------------------------------------
     def register(
         self,
@@ -82,6 +86,7 @@ class CleanupTracker:
         note: Optional[str] = None,
     ) -> CleanupItem:
         """Register a temporary change that will need to be reversed."""
+        self._load()  # reconcile with disk so a stale session can't drop others' items
         if not description:
             raise CleanupError("a cleanup item needs a description")
         if change_type not in CHANGE_TYPES:
@@ -116,6 +121,7 @@ class CleanupTracker:
         raise CleanupError(f"no such cleanup item: {item_id}")
 
     def restore(self, item_id: str, *, by: str = "", note: Optional[str] = None) -> CleanupItem:
+        self._load()
         it = self._get(item_id)
         if it.status == CleanupStatus.WAIVED.value:
             raise CleanupError(f"{item_id} was waived; cannot mark restored")
@@ -129,6 +135,7 @@ class CleanupTracker:
         return it
 
     def verify(self, item_id: str, *, by: str = "") -> CleanupItem:
+        self._load()
         it = self._get(item_id)
         if it.status != CleanupStatus.RESTORED.value:
             raise CleanupError(f"{item_id} must be restored before it can be verified (status={it.status})")
@@ -143,6 +150,7 @@ class CleanupTracker:
         """Explicitly accept a residual change (e.g. the client will keep it)."""
         if not reason:
             raise CleanupError("waiving a cleanup item requires a reason")
+        self._load()
         it = self._get(item_id)
         it.status = CleanupStatus.WAIVED.value
         it.waived_reason = reason
@@ -152,6 +160,7 @@ class CleanupTracker:
         return it
 
     def assign(self, item_id: str, assignee: str, *, by: str = "") -> CleanupItem:
+        self._load()
         it = self._get(item_id)
         it.assignee = assignee
         self._rewrite()

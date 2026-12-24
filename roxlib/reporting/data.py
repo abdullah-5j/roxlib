@@ -50,7 +50,11 @@ def collect(engagement: "Engagement", *, redact: bool = False) -> Dict[str, Any]
             "occurrences": f.occurrences,
             "evidence_ids": list(f.evidence_ids),
             "tags": list(f.tags),
-            "retests": [r.to_dict() for r in f.retests],
+            "note": _r(f.note, redact),
+            "retests": [
+                {"at": r.at, "outcome": r.outcome, "by": r.by, "note": _r(r.note, redact)}
+                for r in f.retests
+            ],
         })
 
     evidence: List[Dict[str, Any]] = []

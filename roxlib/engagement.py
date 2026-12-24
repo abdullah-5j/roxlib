@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from . import foresight as _foresight
 from .authorization import Authorization
-from .exceptions import AuthorizationError, EngagementError
+from .exceptions import AuthorizationError, EngagementError, ScopeError
 from .ledger import OperationLedger, VerificationResult
 
 if TYPE_CHECKING:
@@ -61,6 +61,7 @@ class Engagement:
     _evidence: Optional["EvidenceVault"] = field(default=None, repr=False)
     _cleanup: Optional["CleanupTracker"] = field(default=None, repr=False)
     _findings: Optional["FindingStore"] = field(default=None, repr=False)
+    _auth_unavailable: Optional[str] = field(default=None, repr=False)
 
     # ---- lifecycle ----
     @classmethod
@@ -88,11 +89,27 @@ class Engagement:
         ``overwrite=True``.
         """
         wd = workdir or f"./{_slug(name)}"
-        manifest = Path(wd) / "engagement.json"
+        wdp = Path(wd)
+        manifest = wdp / "engagement.json"
         if manifest.exists() and not overwrite:
             raise EngagementError(
                 f"an engagement already exists at {wd}; load() it, or pass overwrite=True to replace it"
             )
+        if manifest.exists() and overwrite:
+            # Never let a replacement engagement inherit another engagement's data
+            # (its ledger, evidence, findings or cleanup) — that would cross client
+            # boundaries. Refuse rather than silently adopt or silently delete it.
+            def _has_data(p: Path) -> bool:
+                if p.is_dir():
+                    return any(p.iterdir())
+                return p.is_file() and p.stat().st_size > 0
+            residue = [p.name for p in (wdp / "operations.jsonl", wdp / "findings.jsonl",
+                                        wdp / "cleanup.jsonl", wdp / "evidence") if _has_data(p)]
+            if residue:
+                raise EngagementError(
+                    f"refusing to overwrite an engagement with recorded data at {wd} "
+                    f"({', '.join(sorted(residue))}); use a clean directory"
+                )
         auth = Authorization.create(
             assets=scope, exclusions=exclusions, starts=starts, expires=expires,
             windows=windows, authorization_ref=authorization, strict=strict,
@@ -194,7 +211,15 @@ class Engagement:
         return self.cleanup.assign(item_id, operator)
 
     def set_operator(self, operator: str) -> None:
-        """Change the lead operator (e.g. a shift handover); logged and persisted."""
+        """Change the lead operator (e.g. a shift handover); logged and persisted.
+
+        Reconciles authorization from disk first, so a stale session changing the
+        operator cannot clobber a newer emergency stop (or other authorization
+        change) made by another session.
+        """
+        self._sync_authorization_from_disk()
+        if self._auth_unavailable:
+            raise EngagementError(f"cannot change operator: {self._auth_unavailable}")
         old = self.operator
         self.operator = operator
         self.save()
@@ -252,6 +277,7 @@ class Engagement:
         explicit ``reason`` closes despite outstanding items and records that the
         residual exposure was accepted.
         """
+        self.cleanup.reload()  # re-read disk so a stale session can't close over newer pending work
         blockers = self.cleanup.outstanding()
         if blockers and not force:
             ids = ", ".join(b.id[:8] for b in blockers)
@@ -273,22 +299,35 @@ class Engagement:
 
     # ---- authorization guard (disk is authoritative) ----
     def _sync_authorization_from_disk(self) -> None:
+        """Reload authorization from the manifest, which is the source of truth.
+
+        Fails safe: if the manifest is missing, unreadable, not valid JSON, or has
+        no authorization block, the engagement is marked unavailable so scope
+        checks DENY rather than fall back to a possibly-stale permissive copy.
+        """
         mp = self._manifest_path()
-        if not mp.exists():
-            return
         try:
+            if not mp.exists():
+                raise EngagementError(f"engagement manifest missing at {mp}")
             d = json.loads(mp.read_text(encoding="utf-8"))
-            self.authorization = Authorization.from_dict(d.get("authorization", {}))
-        except (OSError, ValueError, AuthorizationError):
-            pass  # keep the in-memory authorization if the manifest is unreadable
+            if not isinstance(d, dict) or "authorization" not in d:
+                raise EngagementError("engagement manifest has no authorization block")
+            self.authorization = Authorization.from_dict(d["authorization"])
+            self._auth_unavailable = None
+        except (OSError, ValueError, AuthorizationError, EngagementError) as e:
+            self._auth_unavailable = str(e)
 
     def authorize(self, target: str) -> None:
         """Raise :class:`ScopeError` if ``target`` is not authorized right now."""
         self._sync_authorization_from_disk()
+        if self._auth_unavailable:
+            raise ScopeError(f"Blocked: authorization unavailable ({self._auth_unavailable})")
         self.authorization.check(target)
 
     def allows(self, target: str) -> bool:
         self._sync_authorization_from_disk()
+        if self._auth_unavailable:
+            return False
         return self.authorization.allows(target)
 
     def emergency_stop(self, *, reason: str = "") -> "Engagement":

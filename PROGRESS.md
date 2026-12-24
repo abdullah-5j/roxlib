@@ -10,6 +10,18 @@ Legend: ✅ done & verified · 🟡 partial · ⬜ pending · ⛔ out of scope.
 - Reproduced 4 confirmed bugs against 0.2.0: authz windows lost on round-trip;
   `strict` not enforced; missing ledger → INTACT; empty ledger → INTACT.
 
+## 0.7.2 — independent acceptance suite — ✅ complete & verified
+An external review supplied `tests/test_roxlib_release.py` (18 cases, 14 failing
+on 0.7.1). All 14 were real bugs and are fixed (see CHANGELOG 0.7.2): overnight
+window correctness, legacy window migration, fail-safe on an unusable manifest,
+stale-session protection for operator-change and closure, concurrent
+finding/cleanup record preservation, overwrite client-data isolation, evidence
+encryption-policy honouring, retest-note redaction, structured ledger outcome on
+invalid bytes, and CLI strict-by-default. Verified: 196 tests pass (incl. the 18
+independent), ~91% coverage, ruff/mypy/bandit clean, 18/18 green against a freshly
+installed 0.7.2 wheel. The suite is kept in the repo as permanent regression
+protection. No remaining failures.
+
 ## Phase 1 — reliability (target 0.2.1) — ✅ complete & verified
 - ✅ 2.1 Authorization persistence: lossless, versioned serialization; structured
   windows; legacy migration; newer-schema rejection. Tests:

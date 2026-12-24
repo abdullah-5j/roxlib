@@ -73,16 +73,21 @@ class TestingWindow:
     end: time
 
     def contains(self, dt: datetime) -> bool:
-        if dt.weekday() in self.days:
-            t = dt.time()
-            if self.end <= self.start:  # wraps past midnight
-                return t >= self.start or t < self.end
-            return self.start <= t < self.end
-        # Overnight windows also cover the early hours of the day *after* an
-        # approved day (e.g. Fri 18:00-06:00 covers early Saturday).
-        if self.end <= self.start and ((dt.weekday() - 1) % 7) in self.days and dt.time() < self.end:
-            return True
-        return False
+        t = dt.time()
+        wd = dt.weekday()
+        if self.end <= self.start:  # overnight window (e.g. 18:00-06:00)
+            # The evening portion [start, 24:00) starts on an approved day.
+            if wd in self.days and t >= self.start:
+                return True
+            # The early-morning portion [00:00, end) belongs to the *previous*
+            # day's session, so it is only valid if that previous day is approved.
+            # (Monday 03:00 is NOT in "Mon-Fri 18:00-06:00": its session would have
+            # started Sunday evening, which is not approved.)
+            if ((wd - 1) % 7) in self.days and t < self.end:
+                return True
+            return False
+        # Same-day window.
+        return wd in self.days and self.start <= t < self.end
 
     def to_dict(self) -> Dict[str, Any]:
         return {"days": list(self.days), "start": self.start.isoformat(), "end": self.end.isoformat()}
@@ -111,6 +116,26 @@ class TestingWindow:
         except (ValueError, KeyError):
             return None
 
+    @classmethod
+    def _parse_legacy(cls, spec: str) -> Optional["TestingWindow"]:
+        """Migrate the old serialized form ``"[0, 1, 2, 3, 4] 18:00:00-06:00:00"``
+        (a weekday list and times with seconds)."""
+        spec = spec.strip()
+        if not spec.startswith("["):
+            return None
+        try:
+            rb = spec.index("]")
+            days = [int(x) % 7 for x in spec[1:rb].split(",") if x.strip()]
+            s, e = spec[rb + 1:].strip().split("-")
+            return cls(days=days, start=cls._parse_time(s), end=cls._parse_time(e)) if days else None
+        except (ValueError, KeyError):
+            return None
+
+    @classmethod
+    def coerce(cls, spec: str) -> Optional["TestingWindow"]:
+        """Parse the canonical form, falling back to the legacy serialized form."""
+        return cls.parse(spec) or cls._parse_legacy(spec)
+
     @staticmethod
     def _parse_days(spec: str) -> List[int]:
         spec = spec.lower()
@@ -125,10 +150,13 @@ class TestingWindow:
     @staticmethod
     def _parse_time(spec: str) -> time:
         spec = spec.strip()
-        if spec in ("24:00", "2400"):
+        if spec in ("24:00", "2400", "24:00:00"):
             return time(23, 59, 59)
-        h, m = spec.split(":")
-        return time(int(h), int(m))
+        parts = spec.split(":")
+        h = int(parts[0])
+        m = int(parts[1]) if len(parts) > 1 else 0
+        s = int(parts[2]) if len(parts) > 2 else 0
+        return time(h, m, s)
 
 
 @dataclass
@@ -314,9 +342,11 @@ class Authorization:
         auth.stopped_by = d.get("stopped_by")
         auth.stop_reason = d.get("stop_reason")
         for w in d.get("windows", []):
-            tw = TestingWindow.from_dict(w) if isinstance(w, dict) else TestingWindow.parse(str(w))  # migrate legacy strings
-            if tw is not None:
-                auth.windows.append(tw)
+            tw = TestingWindow.from_dict(w) if isinstance(w, dict) else TestingWindow.coerce(str(w))
+            if tw is None:
+                # Never silently drop an authorization restriction we cannot read.
+                raise AuthorizationError(f"cannot migrate testing window: {w!r}")
+            auth.windows.append(tw)
         for h in d.get("history", []):
             if isinstance(h, dict):
                 auth.history.append(ScopeChange(ts=h.get("ts", ""), actor=h.get("actor", ""), action=h.get("action", ""), detail=h.get("detail", "")))

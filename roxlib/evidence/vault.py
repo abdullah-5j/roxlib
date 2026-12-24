@@ -153,7 +153,10 @@ class EvidenceVault:
         digest = sha256_file(src)
         size = src.stat().st_size
 
-        existing = next((r for r in self._records if r.sha256 == digest), None)
+        self._load()  # reconcile with disk (another session may have added evidence)
+        # Deduplicate only when the storage policy matches: an explicit request to
+        # encrypt must not be silently satisfied by an existing plaintext blob.
+        existing = None if encrypt else next((r for r in self._records if r.sha256 == digest), None)
         ev_id = uuid.uuid4().hex
 
         if existing is not None:
@@ -257,6 +260,7 @@ class EvidenceVault:
 
     # -- relationships ----------------------------------------------------
     def relate_finding(self, evidence_id: str, finding_id: str) -> Evidence:
+        self._load()
         ev = self.get(evidence_id)
         if finding_id not in ev.finding_ids:
             ev.finding_ids.append(finding_id)

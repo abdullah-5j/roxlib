@@ -3,6 +3,52 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.2] - 2026-12-25
+
+Reliability milestone driven by an independent 18-case acceptance suite
+(`tests/test_roxlib_release.py`, 14 failing before this release). No new features;
+all fixes are to existing behaviour, with the suite now passing against a freshly
+installed wheel.
+
+### Fixed
+- **Overnight testing windows.** A time in the early-morning portion of an
+  overnight window (e.g. `Mon-Fri 18:00-06:00`) is now in-window only if the
+  *previous* day is approved. Monday 03:00 is correctly **out** of window (its
+  session would have started Sunday evening); Tuesday–Saturday mornings stay in.
+- **Legacy window migration.** The old serialized form
+  (`"[0, 1, 2, 3, 4] 18:00:00-06:00:00"`, a weekday list with seconds) is now
+  migrated correctly, and times with seconds parse. An unmigratable window raises
+  `AuthorizationError` instead of being silently dropped (which could turn a
+  restricted policy permissive).
+- **Unusable manifest fails safe.** If the engagement manifest is missing,
+  truncated, not valid JSON, or has no authorization block, an existing session's
+  scope checks now **deny** (and `authorize()` raises) rather than falling back to
+  a possibly-stale permissive copy.
+- **Stale handover cannot cancel a stop.** `set_operator()` reconciles
+  authorization from disk before saving, so a stale session changing the operator
+  can no longer overwrite a newer emergency stop.
+- **Stale session cannot close over pending work.** `close()` re-reads the cleanup
+  log from disk, so an engagement loaded before a cleanup item was registered can
+  no longer close past it.
+- **Concurrent record preservation.** Finding and cleanup writes reconcile with
+  disk before persisting, so a second session adding a record no longer overwrites
+  records written by the first.
+- **Client-data isolation.** `create(overwrite=True)` now refuses to replace an
+  engagement that has recorded data (ledger, evidence, findings, cleanup), so a
+  replacement engagement cannot inherit another's data. Use a clean directory.
+- **Evidence storage policy.** A request to `add(..., encrypt=True)` is no longer
+  silently satisfied by an existing plaintext duplicate; deduplication applies
+  only when the storage policy matches, so the encrypted copy is actually stored.
+- **Redaction covers retest notes.** Redacted reports now scrub retest notes (and
+  finding notes), not just descriptions/recommendations.
+- **Structured ledger error on invalid bytes.** A ledger file containing invalid
+  UTF-8 now loads without raising and `verify_detailed()` returns a structured
+  `UNREADABLE` state, instead of propagating a `UnicodeDecodeError`.
+- **CLI matches the Python default.** `rox engagement new` is now strict
+  (deny-by-default) like `Engagement.create`; a new `--permissive` flag opts into
+  a non-strict policy. `rox engagement verify` already treats a brand-new (no
+  operations) ledger as "no operations recorded yet" rather than tampered.
+
 ## [0.7.1] - 2026-12-25
 
 Documentation and test-coverage pass.

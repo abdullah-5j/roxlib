@@ -69,6 +69,8 @@ def _build_parser() -> argparse.ArgumentParser:
     eng.add_argument("--authorization", default=None, help="Reference to the authorization document")
     eng.add_argument("--reason", default="", help="Reason (for stop / forced close)")
     eng.add_argument("--force", action="store_true", help="Close despite outstanding cleanup (needs --reason)")
+    eng.add_argument("--permissive", action="store_true",
+                     help="Create a non-strict (permissive) engagement; default is strict/deny-by-default")
 
     cl = sub.add_parser("cleanup", help="Track authorized temporary changes and gate closure")
     cl.add_argument("clcmd", choices=["register", "list", "restore", "verify", "waive", "assign", "summary"])
@@ -289,7 +291,7 @@ def _cmd_engagement(args) -> int:
                 name=args.name or "engagement", client=args.client, operator=args.operator,
                 scope=args.scope, exclusions=args.exclude, expires=args.expires,
                 authorization=args.authorization, workdir=args.workdir,
-                strict=bool(args.scope),  # restrictive once a scope is declared
+                strict=not args.permissive,  # deny-by-default, matching the Python API
             )
         except (AuthorizationError, EngagementError) as e:
             print(f"[-] {e}")

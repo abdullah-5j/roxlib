@@ -138,7 +138,11 @@ class OperationLedger:
         if not p.exists():
             return []
         records: List[OperationRecord] = []
-        for line in p.read_text(encoding="utf-8").splitlines():
+        try:
+            text = p.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return []  # unreadable on disk; verify_detailed() reports the real state
+        for line in text.splitlines():
             line = line.strip()
             if not line:
                 continue
@@ -154,7 +158,11 @@ class OperationLedger:
         if not p.exists():
             return GENESIS
         last = GENESIS
-        for line in p.read_text(encoding="utf-8").splitlines():
+        try:
+            text = p.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return last
+        for line in text.splitlines():
             line = line.strip()
             if not line:
                 continue
@@ -229,7 +237,7 @@ class OperationLedger:
             return VerificationResult(LedgerState.MISSING, 0, error=f"no ledger at {self.path}")
         try:
             raw = p.read_text(encoding="utf-8")
-        except OSError as e:
+        except (OSError, UnicodeDecodeError) as e:
             return VerificationResult(LedgerState.UNREADABLE, 0, error=str(e))
 
         lines = [ln for ln in raw.splitlines() if ln.strip()]
