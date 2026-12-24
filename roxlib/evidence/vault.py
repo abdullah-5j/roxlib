@@ -76,8 +76,12 @@ class EvidenceVault:
     engagement_id: str = ""
     operator: str = ""
     guard: Optional[Callable[[], None]] = None
+    lock_path: str = ""  # shared engagement-level coordination lock (falls back to the index)
     _records: List[Evidence] = field(default_factory=list, repr=False)
     _pending: List["Callable[[Dict[str, Evidence]], str]"] = field(default_factory=list, repr=False)
+
+    def _lock(self) -> str:
+        return self.lock_path or str(self._index)
 
     def __post_init__(self) -> None:
         Path(self.root).mkdir(parents=True, exist_ok=True)
@@ -118,7 +122,7 @@ class EvidenceVault:
         self._records = self._read_index()
 
     def _append(self, ev: Evidence) -> None:
-        with file_lock(str(self._index)):
+        with file_lock(self._lock()):
             if self.guard is not None:
                 self.guard()  # reject a stale engagement handle before writing a blob record
             with open(self._index, "a", encoding="utf-8") as fh:
@@ -132,7 +136,7 @@ class EvidenceVault:
         lock, so a concurrent add/link by another session is never lost and reverse
         links stay consistent; an optional guard rejects a stale handle first."""
         affected: Optional[str] = None
-        with file_lock(str(self._index)):
+        with file_lock(self._lock()):
             if self.guard is not None:
                 self.guard()
             disk = {e.id: e for e in self._read_index()}
@@ -200,13 +204,24 @@ class EvidenceVault:
         ev_id = uuid.uuid4().hex
 
         if existing is not None:
-            # Identical content already stored: record the metadata but share the blob.
+            # Identical content already stored: record the metadata but share the
+            # blob. Nothing new is created, so there is nothing of ours to clean up.
             stored_path, encrypted = existing.stored_path, existing.encrypted
             duplicate_of: Optional[str] = existing.id
-        else:
+            ev = self._build_record(ev_id, src, stored_path, size, digest, description,
+                                    operator, content_type, classification, tags, finding_ids,
+                                    duplicate_of, encrypted, retain_days, note)
+            self._append(ev)
+            return ev
+
+        # This attempt owns exactly the files under blobs/<ev_id>. Any failure
+        # during copy, encryption, record construction or commit must remove only
+        # those — never a shared or already-committed blob.
+        owned_dir = Path(self.root) / "blobs" / ev_id
+        try:
             safe = _safe_name(src.name)
             rel_dir = Path("blobs") / ev_id
-            (Path(self.root) / rel_dir).mkdir(parents=True, exist_ok=True)
+            owned_dir.mkdir(parents=True, exist_ok=True)
             if encrypt:
                 fernet = _load_fernet(key)
                 token = fernet.encrypt(src.read_bytes())
@@ -219,9 +234,20 @@ class EvidenceVault:
                     shutil.copyfileobj(rfh, wfh, length=1024 * 1024)
                 encrypted = False
             stored_path = str(rel).replace(os.sep, "/")
-            duplicate_of = None
+            ev = self._build_record(ev_id, src, stored_path, size, digest, description,
+                                    operator, content_type, classification, tags, finding_ids,
+                                    None, encrypted, retain_days, note)
+            self._append(ev)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                shutil.rmtree(owned_dir, ignore_errors=True)
+            raise
+        return ev
 
-        ev = Evidence(
+    def _build_record(self, ev_id, src, stored_path, size, digest, description, operator,
+                      content_type, classification, tags, finding_ids, duplicate_of,
+                      encrypted, retain_days, note) -> Evidence:
+        return Evidence(
             id=ev_id,
             engagement_id=self.engagement_id,
             description=description,
@@ -240,15 +266,6 @@ class EvidenceVault:
             retain_until=retain_until(retain_days) if retain_days else None,
             note=note,
         )
-        try:
-            self._append(ev)
-        except BaseException:
-            # A rejected/failed commit must leave no orphan blob behind.
-            if duplicate_of is None:
-                with contextlib.suppress(OSError):
-                    shutil.rmtree(Path(self.root) / "blobs" / ev_id, ignore_errors=True)
-            raise
-        return ev
 
     # -- querying ---------------------------------------------------------
     def get(self, evidence_id: str) -> Evidence:

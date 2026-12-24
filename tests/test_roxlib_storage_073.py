@@ -5,7 +5,6 @@ pause a session just before persistence to exercise a repeatable interleaving.
 If storage internals change, adapt the hooks to retain the same guarantees.
 """
 
-from pathlib import Path
 
 import pytest
 
@@ -20,15 +19,32 @@ def project(tmp_path):
 
 
 def test_busy_lock_must_not_allow_writing(tmp_path):
-    # Model an already held lock for longer than the wait budget.
+    # Adapted for the OS-managed lock backend (0.7.7): the lock is a held kernel
+    # byte-range lock, not a sentinel file, so a genuine holder is taken in a
+    # background thread (a second open file description conflicts on both
+    # platforms). The safety assertion is unchanged: a second writer must NOT
+    # enter the critical section while the lock is held, and must fail-closed.
+    import threading
+
     path = tmp_path / "busy.jsonl"
-    held = Path(str(path) + ".lock")
-    held.write_text("held", encoding="utf-8")
+    holding = threading.Event()
+    release = threading.Event()
+
+    def _hold():
+        with file_lock(str(path), timeout=5.0):
+            holding.set()
+            release.wait(10.0)
+
+    holder = threading.Thread(target=_hold)
+    holder.start()
     try:
-        with file_lock(str(path), timeout=0.03, stale=60.0):
-            pytest.fail("Entered critical section while the existing lock was held")
-    except (RoxError, TimeoutError):
-        assert held.read_text(encoding="utf-8") == "held"
+        assert holding.wait(5.0), "holder did not acquire the lock"
+        with pytest.raises((RoxError, TimeoutError)):
+            with file_lock(str(path), timeout=0.1):
+                pytest.fail("Entered critical section while the existing lock was held")
+    finally:
+        release.set()
+        holder.join(10.0)
 
 
 @pytest.mark.parametrize("kind", ["cleanup", "findings"])

@@ -10,6 +10,26 @@ Legend: ✅ done & verified · 🟡 partial · ⬜ pending · ⛔ out of scope.
 - Reproduced 4 confirmed bugs against 0.2.0: authz windows lost on round-trip;
   `strict` not enforced; missing ledger → INTACT; empty ledger → INTACT.
 
+## 0.7.7 — release blockers (locking/isolation/evidence/auth-recovery) — ✅ verified local
+Sixth independent suite (`tests/test_roxlib_commit_076.py`, 3 fail Windows / 4
+Ubuntu-WSL on 0.7.6) now green. Fixes: (1) OS-managed kernel byte-range lock
+(fcntl/msvcrt) — a live holder keeps exclusivity regardless of elapsed time
+(0.7.6's age-based steal could take a live lock on Linux), crash-release, monotonic
+timeout, fail-closed; busy-lock fixture adapted to a real held lock (assertion
+unchanged). (2) Replacement isolation — creation/replacement and all store writes
+share one per-workdir coordination lock, identity held through commit, single-lock
+ordering, no nested re-acquire; a replacement can't adopt an in-flight row. (3)
+Ordinary save refuses on a missing/malformed/identity-less manifest (creation
+separated from bound updates; bound update needs a valid matching manifest +
+authorization, else no write; denial stands until recovery). (4) Evidence cleanup
+spans create/copy/encrypt/construct/commit and removes only the failed attempt's
+blob dir. Verified: 230 source tests; 52/52 release checks vs a fresh 0.7.7 wheel
+outside the checkout on **Windows CPython 3.14.7**; dup 10/10, distinct-row 3/3;
+ruff/mypy/bandit clean. Coverage (JSON totals): statements 2711/2926 (92.65%),
+branches 682/804 (84.8%), combined 90.97%. **Windows only locally**; Linux/macOS
+via hosted CI (not run — kept local). Corrected the branch-coverage methodology
+(read from JSON, not Branch−BrPart). **Kept local — not pushed.**
+
 ## 0.7.6 — persistence & isolation milestone — ✅ complete & verified (local)
 Fifth independent suite (`tests/test_roxlib_persistence_075.py`, 7/8 failing on
 0.7.5) now green; all supplied suites unmodified. Fixes: (1) replacement isolation

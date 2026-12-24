@@ -3,6 +3,68 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.7] - 2026-12-25
+
+Release-blocker fixes driven by a sixth independent suite
+(`tests/test_roxlib_commit_076.py`, 3 failing on Windows / 4 on Ubuntu-WSL on
+0.7.6). No new features; all prior regression suites preserved.
+
+### Changed — OS-managed locking
+- The advisory lock is now a real **kernel byte-range lock** (`fcntl.flock` on
+  POSIX, `msvcrt.locking` on Windows) on a persistent `.lock` file, replacing the
+  age-based `O_EXCL` scheme. A live holder keeps exclusive access until it
+  releases, regardless of elapsed time (0.7.6's 30-second staleness could steal a
+  live lock — reproduced on Linux); the kernel releases the lock if the holder
+  crashes; acquisition is bounded by a monotonic timeout and fails closed with
+  `LockError`. The `stale` parameter is accepted but ignored.
+- `tests/test_roxlib_storage_073.py::test_busy_lock_must_not_allow_writing` was
+  adapted to hold a genuine lock (a background thread) rather than a sentinel
+  file; its safety assertion — a second writer must not enter while the lock is
+  held — is unchanged.
+
+### Fixed
+- **Replacement never inherits the previous engagement's first record.** Creation/
+  replacement and every store/ledger/manifest write now share one coordination
+  lock per working directory, and the data/identity checks are held *through
+  commit*. A writer that passes its identity check keeps the lock until its row is
+  committed, so a concurrent `create(overwrite=True)` either waits and then
+  refuses (seeing the committed data) or wins before the writer starts; it can
+  never adopt an in-flight row. Covers cached/direct stores. Single-lock ordering;
+  wrappers delegate to stores without re-acquiring (no nested, non-reentrant
+  acquisition).
+- **An ordinary save never restores stale authorization over a damaged manifest.**
+  Creation is separated from bound updates: a bound update (save, operator change,
+  closure, authorization transition, metadata edit) requires, inside the lock, a
+  readable and valid manifest whose engagement id matches the bound session and
+  whose authorization block parses. If the manifest is missing, malformed or
+  identity-less the update is refused and nothing is written; the denial stands
+  until a valid manifest is restored.
+- **Interrupted evidence capture leaves no unindexed bytes.** Cleanup now spans
+  blob-directory creation, copy, encryption, record construction and commit, and
+  removes only the files this attempt owns (`blobs/<id>`), never a shared or
+  already-committed blob. After a mid-copy fault, the vault index and the blob
+  tree are both empty.
+
+### Verification & coverage
+230 source tests pass; 52/52 release checks pass against a freshly built 0.7.7
+wheel **run from outside the checkout on Windows (CPython 3.14.7)**; the seeded
+four-worker duplicate test passed 10/10 and the distinct-row process test 3/3.
+ruff/mypy/bandit clean. Coverage from the coverage JSON totals: **statements
+2711/2926 (92.65%)**, **branches 682/804 (84.8%)**, **combined 90.97%**. Note: the
+0.7.6 branch figure reported as 697/804 was computed incorrectly (Branch − BrPart,
+which is not branch coverage); branch coverage must be read from the JSON totals
+(covered_branches / num_branches), consistent with the independent run.
+
+### Platforms & limitations
+- Verified locally on **Windows only** (CPython 3.14.7). Linux/macOS are covered
+  by **hosted GitHub Actions CI**, which runs when this is pushed; this release is
+  committed locally and that run has not completed, so no hosted-CI pass is
+  claimed. The independent reviewer's Ubuntu results were via WSL, not run here.
+- Unchanged honest limits: advisory, same-host lock (not distributed, not ACID);
+  cross-store operations (e.g. `link_evidence`) are idempotent but not a single
+  transaction; two sessions writing the *same field of the same row* is
+  last-writer-wins (counters are incremented against current state and stay exact).
+
 ## [0.7.6] - 2026-12-25
 
 Persistence and isolation milestone driven by a fifth independent suite

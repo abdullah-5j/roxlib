@@ -1,67 +1,86 @@
 """A cross-process advisory file lock (stdlib only), used to serialize
-read-modify-write on the JSONL stores so concurrent sessions cannot lose each
-other's records.
+read-modify-write on an engagement's files so concurrent sessions cannot lose or
+cross-contaminate records.
 
-The lock is a ``.lock`` file created with ``O_EXCL`` (creation is the atomic
-acquire) and removed on release. Its guarantees:
+It is an **OS-managed process lock** — ``fcntl.flock`` on POSIX, ``msvcrt.locking``
+on Windows — taken on a persistent ``.lock`` file. The kernel owns it, which gives
+the properties we need:
 
-* **Fail-closed**: the critical section runs only while the lock is held; if it
-  cannot be acquired within ``timeout`` a :class:`roxlib.exceptions.LockError` is
-  raised and no write happens.
-* **Self-healing**: a lock whose file has not been touched for ``stale`` seconds
-  is treated as abandoned by a crashed holder and reclaimed, so the tool can never
-  wedge permanently. The acquire path never *opens/reads* the lock file (it only
-  stats its mtime), which is what keeps release races off Windows: a waiter can
-  never hold the lock file open and block the holder's delete.
+* **Exclusive while live**: a holder keeps the lock until it releases, no matter
+  how much wall-clock time passes — there is no age-based theft of a live lock.
+* **Crash release**: the kernel drops the lock when the owning process exits, so a
+  crashed holder cannot wedge the tool (no stale-file cleanup, no delete races).
+* **Fail-closed**: acquisition is bounded by a monotonic ``timeout``; if the lock
+  is not obtained in time a :class:`roxlib.exceptions.LockError` is raised and the
+  caller never proceeds unlocked.
 
-Scope note: this is an advisory, same-host lock that serialises roxlib's own
-writers. It is not a distributed lock and makes no database/ACID guarantee. A
-critical section is a single short JSONL rewrite (milliseconds), well under
-``stale``; a pathologically slow holder is the only case the staleness window is
-meant to recover from.
+Scope: an advisory, same-host lock over roxlib's own writers on a local
+filesystem. It is not a distributed lock and is no database/ACID guarantee. The
+``stale`` parameter is accepted for backward compatibility and ignored (the OS,
+not a timer, decides liveness).
 """
 
 from __future__ import annotations
 
 import contextlib
 import os
+import sys
 import time
 from typing import Iterator, Optional
 
 from .exceptions import LockError
 
+if sys.platform == "win32":
+    import msvcrt
+
+    def _try_acquire(fd: int) -> bool:
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            return True
+        except OSError:
+            return False
+
+    def _release(fd: int) -> None:
+        with contextlib.suppress(OSError):
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+else:
+    import fcntl
+
+    def _try_acquire(fd: int) -> bool:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            return False
+
+    def _release(fd: int) -> None:
+        with contextlib.suppress(OSError):
+            fcntl.flock(fd, fcntl.LOCK_UN)
+
 
 @contextlib.contextmanager
 def file_lock(path: str, *, timeout: float = 10.0, stale: float = 30.0) -> Iterator[None]:
+    # ``stale`` is accepted for backward compatibility and intentionally unused:
+    # liveness is managed by the OS, not a timer.
+    del stale
     lock = path + ".lock"
-    fd: Optional[int] = None
-    start = time.time()
-    while True:
-        try:
-            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            break
-        except (FileExistsError, PermissionError):
-            # Contended (Windows reports a pending-delete lock as PermissionError).
-            # Only stat the mtime — never open the file — so we can't block a
-            # concurrent holder's delete. Reclaim an abandoned (stale) lock.
-            try:
-                if time.time() - os.path.getmtime(lock) > stale:
-                    os.unlink(lock)
-                    continue
-            except OSError:
-                pass
-            if time.time() - start > timeout:
+    fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o644)  # persistent, stable identity
+    start = time.monotonic()
+    try:
+        while not _try_acquire(fd):
+            if time.monotonic() - start > timeout:
                 raise LockError(
                     f"could not acquire lock {lock} within {timeout}s; refusing to write unlocked"
                 ) from None
             time.sleep(0.02)
-    try:
-        yield
+        try:
+            yield
+        finally:
+            _release(fd)
     finally:
-        if fd is not None:
-            os.close(fd)
-            with contextlib.suppress(OSError):
-                os.unlink(lock)
+        os.close(fd)
 
 
 def read_text_retry(path: "os.PathLike[str] | str", *, attempts: int = 50, delay: float = 0.01) -> Optional[str]:

@@ -97,6 +97,7 @@ class OperationLedger:
     engagement_id: str = ""
     session_id: str = ""
     guard: Optional[Callable[[], None]] = None
+    lock_path: str = ""  # shared engagement-level coordination lock (falls back to own file)
     _records: List[OperationRecord] = field(default_factory=list)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -152,7 +153,7 @@ class OperationLedger:
     def _commit(self, rec: OperationRecord) -> OperationRecord:
         rec.engagement_id = self.engagement_id
         with self._lock:
-            with file_lock(self.path):
+            with file_lock(self.lock_path or self.path):
                 if self.guard is not None:
                     self.guard()  # reject a stale engagement handle before recording
                 rec.prev_hash = self._last_hash_on_disk()  # disk truth, not memory

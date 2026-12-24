@@ -102,30 +102,34 @@ class Engagement:
         wd = workdir or f"./{_slug(name)}"
         wdp = Path(wd)
         manifest = wdp / "engagement.json"
-        # Never let a new engagement adopt another engagement's recorded data (its
-        # ledger, evidence, findings or cleanup) — that would cross client
-        # boundaries. This holds even when the manifest is absent (an unmanaged or
-        # tampered directory): refuse rather than silently inherit or delete it.
-        residue = [p.name for p in (wdp / "operations.jsonl", wdp / "findings.jsonl",
-                                    wdp / "cleanup.jsonl", wdp / "evidence" / "index.jsonl")
-                   if p.is_file() and p.stat().st_size > 0]
-        if residue:
-            raise EngagementError(
-                f"directory already contains engagement data at {wd} "
-                f"({', '.join(sorted(residue))}); use a clean directory"
-            )
-        if manifest.exists() and not overwrite:
-            raise EngagementError(
-                f"an engagement already exists at {wd}; load() it, or pass overwrite=True to replace it"
-            )
+        # Validate authorization up front (may raise in strict mode) — no disk effect.
         auth = Authorization.create(
             assets=scope, exclusions=exclusions, starts=starts, expires=expires,
             windows=windows, authorization_ref=authorization, strict=strict,
         )
         eng = cls(name=name, client=client, operator=operator, authorization=auth, workdir=wd)
         Path(wd).mkdir(parents=True, exist_ok=True)
-        eng._dirty_fields = None  # authoritative full write: this session defines the engagement
-        eng._write_manifest()
+        # Creation/replacement is serialized with mutations through the shared
+        # engagement lock, and the data/identity checks are held through the
+        # manifest write — so a concurrent writer can neither slip a row into the
+        # engagement being replaced nor have its in-flight write adopted here.
+        with file_lock(eng._lock_path()):
+            residue = [p.name for p in (wdp / "operations.jsonl", wdp / "findings.jsonl",
+                                        wdp / "cleanup.jsonl", wdp / "evidence" / "index.jsonl")
+                       if p.is_file() and p.stat().st_size > 0]
+            if residue:
+                raise EngagementError(
+                    f"directory already contains engagement data at {wd} "
+                    f"({', '.join(sorted(residue))}); use a clean directory"
+                )
+            if manifest.exists() and not overwrite:
+                raise EngagementError(
+                    f"an engagement already exists at {wd}; load() it, or pass overwrite=True to replace it"
+                )
+            eng._dirty_fields = None  # authoritative full write: this session defines the engagement
+            eng._write_manifest_locked()
+        eng._dirty_fields = set()
+        eng._metadata_baseline = copy.deepcopy(eng.metadata)
         return eng
 
     @property
@@ -134,7 +138,7 @@ class Engagement:
             self._ledger = OperationLedger(
                 str(Path(self.workdir) / "operations.jsonl"),
                 engagement_id=self.engagement_id, session_id=self.run_id,
-                guard=self._assert_identity,
+                guard=self._assert_identity, lock_path=self._lock_path(),
             )
         return self._ledger
 
@@ -165,7 +169,7 @@ class Engagement:
             self._evidence = EvidenceVault(
                 root=str(Path(self.workdir) / "evidence"),
                 engagement_id=self.engagement_id, operator=self.operator,
-                guard=self._assert_identity,
+                guard=self._assert_identity, lock_path=self._lock_path(),
             )
         return self._evidence
 
@@ -195,7 +199,7 @@ class Engagement:
                 path=str(Path(self.workdir) / "cleanup.jsonl"),
                 engagement_id=self.engagement_id,
                 on_event=self._log_ledger_event,
-                guard=self._assert_identity,
+                guard=self._assert_identity, lock_path=self._lock_path(),
             )
         return self._cleanup
 
@@ -211,7 +215,7 @@ class Engagement:
                 path=str(Path(self.workdir) / "findings.jsonl"),
                 engagement_id=self.engagement_id,
                 on_event=self._log_ledger_event,
-                guard=self._assert_identity,
+                guard=self._assert_identity, lock_path=self._lock_path(),
             )
         return self._findings
 
@@ -405,6 +409,12 @@ class Engagement:
     def _manifest_path(self) -> Path:
         return Path(self.workdir) / "engagement.json"
 
+    def _lock_path(self) -> str:
+        # One coordination lock per engagement working directory, shared by every
+        # writer (manifest, ledger, findings, cleanup, evidence) and by
+        # creation/replacement, so all mutations on a workdir serialize.
+        return str(Path(self.workdir) / ".rox")
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "manifest_schema": MANIFEST_SCHEMA,
@@ -421,62 +431,79 @@ class Engagement:
         }
 
     def _write_manifest(self) -> None:
-        """Persist the manifest under a lock, writing back only the fields this
-        session deliberately changed (``self._dirty_fields``) on top of the
-        current on-disk document.
+        """Acquire the engagement lock and persist the manifest (see
+        :meth:`_write_manifest_locked`)."""
+        with file_lock(self._lock_path()):
+            self._write_manifest_locked()
+        self._dirty_fields = set()
+        self._metadata_baseline = copy.deepcopy(self.metadata)
 
-        This is what makes every save path concurrency-safe: a session that did
-        not change a field (e.g. a stale session doing a bare ``save()``) writes
-        that field straight back from disk, so it cannot roll back an emergency
-        stop, a close, or an operator change made by another session between this
-        session's load and its write. ``_dirty_fields is None`` forces a full
-        write (creation and authoritative authorization transitions)."""
+    def _write_manifest_locked(self) -> None:
+        """Persist the manifest; the engagement lock must already be held.
+
+        Two modes, kept strictly separate:
+
+        * **Creation / authoritative** (``_dirty_fields is None``) writes the full
+          document — this session defines the engagement.
+        * **Bound update** (a set of dirty fields) requires a *readable, valid*
+          manifest on disk, with an engagement id matching this session and a
+          valid authorization block. If any of those is missing/damaged the update
+          is refused and nothing is written, so an ordinary save can never restore
+          stale authorization over a damaged manifest, nor write into a
+          replacement engagement. Only the named fields are written back (plus a
+          key-level metadata merge), preserving concurrent changes by others.
+        """
         mp = self._manifest_path()
         Path(self.workdir).mkdir(parents=True, exist_ok=True)
         full = self.to_dict()
-        with file_lock(str(mp)):
-            base: Optional[Dict[str, Any]] = None
+
+        base: Optional[Dict[str, Any]] = None
+        try:
+            raw = read_text_retry(mp)
+            if raw is not None:
+                b = json.loads(raw)
+                if isinstance(b, dict):
+                    base = b
+        except (OSError, ValueError):
+            base = None
+
+        if self._dirty_fields is None:
+            doc = full
+        else:
+            if base is None:
+                raise EngagementError(
+                    "refusing update: engagement manifest is missing or unreadable "
+                    "(explicit recovery required)"
+                )
+            disk_id = base.get("engagement_id")
+            if not disk_id or disk_id != self.engagement_id:
+                raise EngagementError(
+                    f"refusing update: manifest identity {str(disk_id)[:12]!r} does not match "
+                    f"the bound session {self.engagement_id[:12]!r}"
+                )
             try:
-                raw = read_text_retry(mp)
-                if raw is not None:
-                    b = json.loads(raw)
-                    if isinstance(b, dict):
-                        base = b
-            except (OSError, ValueError):
-                base = None
-            if base is None or self._dirty_fields is None:
-                doc = full
-            else:
-                # Not a creation/authoritative write: this is an ordinary save by a
-                # bound session. Reject it if the engagement on disk is no longer the
-                # one this session is bound to (it was replaced), so a stale handle
-                # cannot write its operator/closure/stop/metadata into the new one.
-                disk_id = base.get("engagement_id")
-                if disk_id is not None and disk_id != self.engagement_id:
-                    raise EngagementError(
-                        f"stale engagement handle: bound to {self.engagement_id[:12]}, "
-                        f"but the manifest now holds {str(disk_id)[:12]} (engagement was replaced)"
-                    )
-                doc = dict(base)
-                for k in self._dirty_fields:
-                    doc[k] = full[k]
-                # Metadata is merged at the key level against this session's
-                # (deep-copied) baseline, so an in-place edit survives save() without
-                # clobbering keys another session added. A missing key is distinct
-                # from an explicit None.
-                disk_md = dict(base.get("metadata") or {})
-                for key, val in self.metadata.items():
-                    if key not in self._metadata_baseline or self._metadata_baseline[key] != val:
-                        disk_md[key] = val            # added or changed here
-                for key in self._metadata_baseline:
-                    if key not in self.metadata:
-                        disk_md.pop(key, None)         # deleted here
-                doc["metadata"] = disk_md
-            tmp = mp.with_name("engagement.json.tmp")
-            tmp.write_text(json.dumps(doc, indent=2, default=str), encoding="utf-8")
-            replace_retry(tmp, mp)  # atomic swap
-            self.metadata = copy.deepcopy(doc.get("metadata") or {})
-        self._dirty_fields = set()
+                Authorization.from_dict(base["authorization"])
+            except (KeyError, TypeError, AuthorizationError) as exc:
+                raise EngagementError(f"refusing update: manifest has no valid authorization ({exc})") from None
+            doc = dict(base)
+            for k in self._dirty_fields:
+                doc[k] = full[k]
+            # Metadata merged at key level against this session's deep-copied
+            # baseline: in-place edits survive, a missing key differs from an
+            # explicit None, and keys another session added are preserved.
+            disk_md = dict(base.get("metadata") or {})
+            for key, val in self.metadata.items():
+                if key not in self._metadata_baseline or self._metadata_baseline[key] != val:
+                    disk_md[key] = val
+            for key in self._metadata_baseline:
+                if key not in self.metadata:
+                    disk_md.pop(key, None)
+            doc["metadata"] = disk_md
+
+        tmp = mp.with_name("engagement.json.tmp")
+        tmp.write_text(json.dumps(doc, indent=2, default=str), encoding="utf-8")
+        replace_retry(tmp, mp)  # atomic swap
+        self.metadata = copy.deepcopy(doc.get("metadata") or {})
         self._metadata_baseline = copy.deepcopy(self.metadata)
 
     def save(self) -> None:

@@ -40,8 +40,12 @@ class CleanupTracker:
     engagement_id: str = ""
     on_event: Optional[Callable[[str, str], None]] = None
     guard: Optional[Callable[[], None]] = None
+    lock_path: str = ""  # shared engagement-level coordination lock (falls back to own file)
     _items: List[CleanupItem] = field(default_factory=list, repr=False)
     _pending: List[Mutation] = field(default_factory=list, repr=False)
+
+    def _lock(self) -> str:
+        return self.lock_path or self.path
 
     def __post_init__(self) -> None:
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
@@ -69,7 +73,7 @@ class CleanupTracker:
     def _rewrite(self) -> Optional[str]:
         """Apply the queued mutation(s) to current on-disk items, under the lock."""
         affected: Optional[str] = None
-        with file_lock(self.path):
+        with file_lock(self._lock()):
             if self.guard is not None:
                 self.guard()
             disk = {it.id: it for it in self._read_file()}
