@@ -111,6 +111,43 @@ rox evidence list ./phoenix
 rox evidence verify ./phoenix
 ```
 
+## Cleanup accountability
+
+Register every authorized temporary change you make, and the engagement stays
+**open** until each one is restored/verified or explicitly waived.
+
+```python
+item = eng.register_cleanup("added svc-test account", change_type="account", target="svc-test")
+# ... later, once reverted ...
+eng.cleanup.restore(item.id, by="abdullah")
+eng.close()                               # refused (EngagementError) while anything mandatory is outstanding
+```
+
+Items move **pending → restored → verified**, or are **waived** with a reason
+(the client accepts a residual change). Optional items never block; an item that
+needs independent confirmation (`verify_required=True`) stays outstanding until
+verified. Every transition is mirrored to the hash-chained ledger. From the CLI:
+
+```bash
+rox cleanup register ./phoenix --description "added svc-test account" --change-type account
+rox cleanup restore ./phoenix <id>
+rox cleanup summary ./phoenix
+rox engagement close ./phoenix            # or: --force --reason "client accepted residual"
+```
+
+```
+ENGAGEMENT CLEANUP SUMMARY
+
+Registered changes        3
+Restored                  2
+Verified                  1
+Waived                    0
+Pending                   1
+Requires verification     0
+
+Engagement closure      BLOCKED
+```
+
 ## Install
 
 ```bash

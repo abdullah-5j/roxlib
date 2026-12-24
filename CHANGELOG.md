@@ -3,6 +3,32 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-24
+
+Phase 3 — the **Cleanup Tracker** with closure-BLOCKED gating.
+
+### Added
+- `roxlib.cleanup` subsystem (`CleanupItem`, `CleanupStatus`, `CleanupTracker`)
+  and `eng.cleanup` / `eng.register_cleanup(...)`. Register each authorized
+  temporary change (added account, dropped file, config/service/registry edit)
+  and track its restoration status through a lifecycle:
+  **pending → restored → verified**, or **waived** (residual explicitly accepted
+  with a reason).
+- **Closure gating**: `eng.close()` is refused while any *mandatory* cleanup item
+  is outstanding, with a clear list of blockers and an `ENGAGEMENT CLEANUP SUMMARY`.
+  `close(force=True, reason=...)` closes despite outstanding items and records
+  `engagement_closed_with_exceptions`. An item that `verify_required` stays
+  outstanding until verified; optional items never block.
+- **Accountability**: every registration and transition is mirrored to the
+  hash-chained ledger (`cleanup_registered` / `cleanup_restored` /
+  `cleanup_verified` / `cleanup_waived`), and closure is recorded.
+- `Engagement.summary()` now reports `cleanup` (counts + closure state) and
+  `closed_at`; the manifest persists `closed_at`.
+- Cleanup and evidence ids can be referenced by a **unique prefix** (the short id
+  the CLI prints), not only the full hex id.
+- CLI: `rox cleanup register|list|restore|verify|waive|summary` and
+  `rox engagement close [--force --reason ...]`.
+
 ## [0.3.0] - 2026-12-24
 
 Phase 2 — the **Evidence Vault**: a local, offline-first, accountable store for

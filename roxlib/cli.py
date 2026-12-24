@@ -58,7 +58,7 @@ def _build_parser() -> argparse.ArgumentParser:
     v.add_argument("file")
 
     eng = sub.add_parser("engagement", help="Manage an authorized engagement")
-    eng.add_argument("engcmd", choices=["new", "show", "stop", "resume", "verify"])
+    eng.add_argument("engcmd", choices=["new", "show", "stop", "resume", "verify", "close"])
     eng.add_argument("workdir", help="Engagement working directory")
     eng.add_argument("--name", default=None)
     eng.add_argument("--client", default="")
@@ -67,7 +67,24 @@ def _build_parser() -> argparse.ArgumentParser:
     eng.add_argument("--exclude", action="append", default=None, help="Explicit exclusion (repeatable)")
     eng.add_argument("--expires", default=None, help="ISO date/datetime the authorization expires")
     eng.add_argument("--authorization", default=None, help="Reference to the authorization document")
-    eng.add_argument("--reason", default="", help="Reason (for stop)")
+    eng.add_argument("--reason", default="", help="Reason (for stop / forced close)")
+    eng.add_argument("--force", action="store_true", help="Close despite outstanding cleanup (needs --reason)")
+
+    cl = sub.add_parser("cleanup", help="Track authorized temporary changes and gate closure")
+    cl.add_argument("clcmd", choices=["register", "list", "restore", "verify", "waive", "summary"])
+    cl.add_argument("workdir", help="Engagement working directory")
+    cl.add_argument("item", nargs="?", help="Cleanup item id (restore/verify/waive)")
+    cl.add_argument("--description", default="")
+    cl.add_argument("--change-type", dest="change_type", default="other",
+                    help="account | file | config | service | artifact | registry | other")
+    cl.add_argument("--target", default="")
+    cl.add_argument("--owner", default="")
+    cl.add_argument("--optional", action="store_true", help="Not mandatory for closure")
+    cl.add_argument("--verify-required", dest="verify_required", action="store_true")
+    cl.add_argument("--by", default="")
+    cl.add_argument("--reason", default="", help="Reason (for waive)")
+    cl.add_argument("--note", default=None)
+    cl.add_argument("--json", action="store_true")
 
     ev = sub.add_parser("evidence", help="Manage the engagement's evidence vault")
     ev.add_argument("evcmd", choices=["add", "list", "show", "verify"])
@@ -111,6 +128,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return _cmd_engagement(args)
     if args.cmd == "evidence":
         return _cmd_evidence(args)
+    if args.cmd == "cleanup":
+        return _cmd_cleanup(args)
     if args.cmd == "kb":
         return _cmd_kb(args)
 
@@ -256,6 +275,14 @@ def _cmd_engagement(args) -> int:
         ok = eng.verify()
         print(f"operations ledger: {'INTACT' if ok else 'TAMPERED'}")
         return 0 if ok else 1
+    elif args.engcmd == "close":
+        try:
+            eng.close(force=args.force, reason=args.reason or None)
+        except EngagementError as exc:
+            print(f"[-] {exc}")
+            print(eng.cleanup.format_summary())
+            return 2
+        print(f"[+] Engagement closed at {eng.closed_at}.")
     return 0
 
 
@@ -317,6 +344,71 @@ def _cmd_evidence(args) -> int:
             print(f"{eid[:12]}: {'VERIFIED' if ok else 'FAILED'}")
         return 0 if all(results.values()) else 1
     except EvidenceError as exc:
+        print(f"[-] {exc}")
+        return 2
+
+
+def _cmd_cleanup(args) -> int:
+    from .engagement import Engagement
+    from .exceptions import CleanupError, EngagementError
+
+    try:
+        eng = Engagement.load(args.workdir)
+    except EngagementError as exc:
+        print(f"[-] {exc}")
+        return 2
+    tr = eng.cleanup
+
+    try:
+        if args.clcmd == "summary":
+            print(json.dumps(tr.summary(), indent=2) if args.json else tr.format_summary())
+            return 0
+
+        if args.clcmd == "register":
+            if not args.description:
+                print("[-] cleanup register needs --description")
+                return 2
+            kw = dict(
+                change_type=args.change_type, target=args.target,
+                mandatory=not args.optional, verify_required=args.verify_required, note=args.note,
+            )
+            if args.owner:
+                kw["owner"] = args.owner
+            it = eng.register_cleanup(args.description, **kw)
+            tail = "" if it.mandatory else " (optional)"
+            print(f"[+] Registered {it.id[:12]} {it.change_type} '{it.description}'{tail}")
+            return 0
+
+        if args.clcmd == "list":
+            items = tr.list()
+            if args.json:
+                print(json.dumps([i.to_dict() for i in items], indent=2))
+                return 0
+            if not items:
+                print("(no cleanup items)")
+                return 0
+            for i in items:
+                mark = "" if i.mandatory else " [optional]"
+                need = " [needs verify]" if i.requires_verification() else ""
+                print(f"{i.id[:12]} {i.status:9} {i.change_type:8} {i.description}{mark}{need}")
+            return 0
+
+        # transitions
+        if not args.item:
+            print(f"[-] cleanup {args.clcmd} needs an item id")
+            return 2
+        if args.clcmd == "restore":
+            it = tr.restore(args.item, by=args.by, note=args.note)
+        elif args.clcmd == "verify":
+            it = tr.verify(args.item, by=args.by)
+        else:  # waive
+            if not args.reason:
+                print("[-] cleanup waive needs --reason")
+                return 2
+            it = tr.waive(args.item, reason=args.reason, by=args.by)
+        print(f"[+] {it.id[:12]} -> {it.status}")
+        return 0
+    except CleanupError as exc:
         print(f"[-] {exc}")
         return 2
 

@@ -47,6 +47,10 @@ class EvidenceError(RoxError):
     """Evidence could not be added, read, verified, or exported."""
 
 
+class CleanupError(RoxError):
+    """A cleanup item could not be registered or transitioned, or closure is blocked."""
+
+
 class DependencyError(RoxError, RuntimeError):
     """A required optional dependency (extra) is missing."""
 
@@ -62,5 +66,6 @@ __all__ = [
     "EngagementError",
     "LedgerError",
     "EvidenceError",
+    "CleanupError",
     "DependencyError",
 ]

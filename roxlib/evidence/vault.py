@@ -202,9 +202,14 @@ class EvidenceVault:
 
     # -- querying ---------------------------------------------------------
     def get(self, evidence_id: str) -> Evidence:
-        for r in self._records:
-            if r.id == evidence_id:
-                return r
+        exact = [r for r in self._records if r.id == evidence_id]
+        if exact:
+            return exact[0]
+        prefix = [r for r in self._records if r.id.startswith(evidence_id)]
+        if len(prefix) == 1:
+            return prefix[0]
+        if len(prefix) > 1:
+            raise EvidenceError(f"ambiguous evidence id prefix {evidence_id!r} ({len(prefix)} matches)")
         raise EvidenceError(f"no such evidence: {evidence_id}")
 
     def list(self, *, classification: Optional[str] = None, tag: Optional[str] = None) -> List[Evidence]:

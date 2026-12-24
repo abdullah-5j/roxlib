@@ -20,13 +20,26 @@ evasion payloads. Importing roxlib configures no logging and opens no sockets.
 
 import logging
 
-from . import authorization, cli, engagement, evidence, exceptions, foresight, kb, ledger, scope
+from . import (
+    authorization,
+    cleanup,
+    cli,
+    engagement,
+    evidence,
+    exceptions,
+    foresight,
+    kb,
+    ledger,
+    scope,
+)
 from ._logging import get_run_id, new_run_id, set_run_id, setup_logger
 from .authorization import Authorization
+from .cleanup import CleanupItem, CleanupStatus, CleanupTracker
 from .engagement import Engagement
 from .evidence import Evidence, EvidenceVault, redact_text
 from .exceptions import (
     ClassificationError,
+    CleanupError,
     DependencyError,
     EvidenceError,
     KnowledgeError,
@@ -54,9 +67,13 @@ __all__ = [
     "Evidence",
     "EvidenceVault",
     "redact_text",
+    "CleanupItem",
+    "CleanupStatus",
+    "CleanupTracker",
     "engagement",
     "authorization",
     "evidence",
+    "cleanup",
     "foresight",
     "ledger",
     "scope",
@@ -74,9 +91,10 @@ __all__ = [
     "RulesetError",
     "ScopeError",
     "EvidenceError",
+    "CleanupError",
     "DependencyError",
     "__version__",
 ]
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 __author__ = "abdullah-5j"

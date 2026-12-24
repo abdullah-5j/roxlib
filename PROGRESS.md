@@ -41,9 +41,14 @@ export, retention queries, portable archive, and `rox evidence` CLI.
 Tests: `test_evidence_vault.py`, `test_evidence_encryption.py`,
 `test_evidence_redaction.py`.
 
-## Phase 3 — Cleanup accountability (target 0.4.0) — ⬜ pending
-`roxlib/cleanup/` — register/verify temporary changes; closure BLOCKED until
-mandatory cleanup is resolved or an exception is recorded.
+## Phase 3 — Cleanup accountability (target 0.4.0) — ✅ complete & verified
+`roxlib/cleanup/` — `models` (CleanupItem/CleanupStatus), `tracker`. `eng.cleanup`
++ `eng.register_cleanup` + `eng.close()`. Lifecycle pending→restored→verified or
+waived; `verify_required` items stay outstanding until verified; optional items
+never block. `eng.close()` refused while mandatory items are outstanding;
+`close(force=True, reason=...)` records `engagement_closed_with_exceptions`. Every
+transition mirrored to the ledger; id prefix lookup. `rox cleanup` + `rox
+engagement close` CLI. Tests: `test_cleanup_tracker.py`, `test_engagement_close.py`.
 
 ## Phase 4 — Finding management (target 0.5.0) — ⬜ pending
 `roxlib/findings/` — findings, dedup, retest, CVSS (optional), statuses.

@@ -34,6 +34,7 @@ from .exceptions import AuthorizationError, EngagementError
 from .ledger import OperationLedger, VerificationResult
 
 if TYPE_CHECKING:
+    from .cleanup import CleanupItem, CleanupTracker
     from .evidence import Evidence, EvidenceVault
 
 MANIFEST_SCHEMA = 1
@@ -53,9 +54,11 @@ class Engagement:
     engagement_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     created_at: str = field(default_factory=_now_iso)
     run_id: str = field(default_factory=lambda: uuid.uuid4().hex)  # per-process session id, independent per engagement
+    closed_at: Optional[str] = None
     metadata: Dict[str, Any] = field(default_factory=dict)
     _ledger: Optional[OperationLedger] = field(default=None, repr=False)
     _evidence: Optional["EvidenceVault"] = field(default=None, repr=False)
+    _cleanup: Optional["CleanupTracker"] = field(default=None, repr=False)
 
     # ---- lifecycle ----
     @classmethod
@@ -131,6 +134,56 @@ class Engagement:
         )
         return ev
 
+    @property
+    def cleanup(self) -> "CleanupTracker":
+        """The engagement's cleanup tracker (created on first access).
+
+        Status changes are mirrored to the operation ledger via ``on_event``.
+        """
+        if self._cleanup is None:
+            from .cleanup import CleanupTracker
+            self._cleanup = CleanupTracker(
+                path=str(Path(self.workdir) / "cleanup.jsonl"),
+                engagement_id=self.engagement_id,
+                on_event=self._log_ledger_event,
+            )
+        return self._cleanup
+
+    def _log_ledger_event(self, action: str, note: str) -> None:
+        self.ledger.record_event(action=action, note=note)
+
+    def register_cleanup(self, description: str, **kwargs: Any) -> "CleanupItem":
+        """Register a temporary change that must be reversed before closure."""
+        kwargs.setdefault("owner", self.operator)
+        return self.cleanup.register(description, **kwargs)
+
+    def close(self, *, force: bool = False, reason: Optional[str] = None, by: str = "") -> None:
+        """Close the engagement — refused while mandatory cleanup is outstanding.
+
+        An engagement stays incomplete until every mandatory cleanup item has
+        been restored/verified or explicitly waived. ``force=True`` with an
+        explicit ``reason`` closes despite outstanding items and records that the
+        residual exposure was accepted.
+        """
+        blockers = self.cleanup.outstanding()
+        if blockers and not force:
+            ids = ", ".join(b.id[:8] for b in blockers)
+            raise EngagementError(
+                f"cannot close: {len(blockers)} mandatory cleanup item(s) outstanding ({ids}). "
+                f"Restore/verify them, waive them, or close(force=True, reason=...)."
+            )
+        if blockers and force and not reason:
+            raise EngagementError("closing with outstanding cleanup requires an explicit reason")
+        self.closed_at = _now_iso()
+        self.save()
+        if blockers:
+            self.ledger.record_event(
+                action="engagement_closed_with_exceptions",
+                note=f"{len(blockers)} outstanding: {reason}",
+            )
+        else:
+            self.ledger.record_event(action="engagement_closed", note=reason or "all cleanup resolved")
+
     # ---- authorization guard (disk is authoritative) ----
     def _sync_authorization_from_disk(self) -> None:
         mp = self._manifest_path()
@@ -197,6 +250,7 @@ class Engagement:
             "client": self.client,
             "operator": self.operator,
             "created_at": self.created_at,
+            "closed_at": self.closed_at,
             "run_id": self.run_id,
             "workdir": self.workdir,
             "authorization": self.authorization.to_dict(),
@@ -229,6 +283,7 @@ class Engagement:
             workdir=workdir,
             engagement_id=d.get("engagement_id") or uuid.uuid4().hex,
             created_at=d.get("created_at", _now_iso()),
+            closed_at=d.get("closed_at"),
             metadata=d.get("metadata", {}),
         )
 
@@ -246,6 +301,8 @@ class Engagement:
             "ledger_status": v.state.value,
             "assets": len(auth.assets.hosts) + len(auth.assets.wildcards) + len(auth.assets.networks),
             "exclusions": len(auth.exclusions.hosts) + len(auth.exclusions.wildcards) + len(auth.exclusions.networks),
+            "closed_at": self.closed_at,
+            "cleanup": self.cleanup.summary(),
         }
 
 
