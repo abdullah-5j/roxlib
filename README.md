@@ -3,6 +3,13 @@
 <p align="center"><b>Pre-execution detection forecasting for red teams.</b><br>
 Know what a defender would see — <i>before</i> you run it.</p>
 
+<p align="center">
+<a href="https://github.com/abdullah-5j/veroxlib/actions/workflows/ci.yml"><img src="https://github.com/abdullah-5j/veroxlib/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+<a href="https://pypi.org/project/veroxlib/"><img src="https://img.shields.io/pypi/v/veroxlib.svg" alt="PyPI"></a>
+<img src="https://img.shields.io/badge/python-3.9%E2%80%933.13-blue.svg" alt="Python 3.9-3.13">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="MIT License"></a>
+</p>
+
 > ⚠️ **Authorized use only, and advisory by design.** Verox is a planning aid: it
 > reports what is *loud*. It **executes nothing** and **generates no evasion or
 > bypass payloads** — which is also why it works as a purple-team bridge. Use it
