@@ -30,11 +30,18 @@ jobs:
 
   tests:
     name: Tests (py${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+        # Python 3.9 is no longer provided on ubuntu-latest (Ubuntu 26.04), so
+        # pin that job to ubuntu-22.04; newer versions run on ubuntu-latest.
+        include:
+          - { python-version: "3.9", os: ubuntu-22.04 }
+          - { python-version: "3.10", os: ubuntu-latest }
+          - { python-version: "3.11", os: ubuntu-latest }
+          - { python-version: "3.12", os: ubuntu-latest }
+          - { python-version: "3.13", os: ubuntu-latest }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
