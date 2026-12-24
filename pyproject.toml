@@ -59,6 +59,7 @@ exclude = ["tests*"]
 
 [tool.setuptools.package-data]
 veroxlib = ["py.typed", "knowledge/*.json"]
+"veroxlib.knowledge" = ["*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

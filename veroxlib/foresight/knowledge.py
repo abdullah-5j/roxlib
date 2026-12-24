@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from ..exceptions import KnowledgeError, UnknownTechnique
@@ -17,11 +18,18 @@ SUPPORTED_PLATFORMS = tuple(_PACK_FILES)
 
 def _read_bundled(platform: str) -> str:
     pack_file = _PACK_FILES.get(platform, _PACK_FILES["windows"])
+    # Primary: importlib.resources (works now that knowledge is a real subpackage).
     try:
         from importlib.resources import files
 
         return files(_PACKAGE).joinpath(pack_file).read_text(encoding="utf-8")
-    except Exception as e:  # pragma: no cover - packaging fallback
+    except Exception:
+        pass
+    # Fallback: read the file relative to this module (robust on any Python/layout).
+    fs_path = Path(__file__).resolve().parent.parent / "knowledge" / pack_file
+    try:
+        return fs_path.read_text(encoding="utf-8")
+    except OSError as e:  # pragma: no cover - only if the pack is genuinely missing
         raise KnowledgeError(f"Could not read bundled knowledge pack {pack_file}: {e}") from e
 
 
