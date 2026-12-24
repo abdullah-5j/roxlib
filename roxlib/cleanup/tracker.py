@@ -15,14 +15,16 @@ from __future__ import annotations
 import json
 import os
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .._locking import file_lock, read_text_retry, replace_retry
 from ..exceptions import CleanupError
 from .models import CHANGE_TYPES, CleanupItem, CleanupStatus
+
+Mutation = Tuple[str, Callable[[Optional[CleanupItem]], CleanupItem]]
 
 
 def _now_iso() -> str:
@@ -36,8 +38,9 @@ class CleanupTracker:
     path: str
     engagement_id: str = ""
     on_event: Optional[Callable[[str, str], None]] = None
+    guard: Optional[Callable[[], None]] = None
     _items: List[CleanupItem] = field(default_factory=list, repr=False)
-    _dirty: set = field(default_factory=set, repr=False)
+    _pending: List[Mutation] = field(default_factory=list, repr=False)
 
     def __post_init__(self) -> None:
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
@@ -63,15 +66,15 @@ class CleanupTracker:
         self._items = self._read_file()
 
     def _rewrite(self) -> None:
-        """Persist under the file lock, writing back only the items this session
-        changed (``self._dirty``) on top of the current on-disk state — so a writer
-        never rolls back another session's edit to a different item or field."""
+        """Apply queued mutations to the current on-disk items, under the lock, so
+        a writer changes only its own item/fields and never rolls back a concurrent
+        edit; an optional guard rejects a stale engagement handle before writing."""
         with file_lock(self.path):
+            if self.guard is not None:
+                self.guard()
             disk = {it.id: it for it in self._read_file()}
-            mem = {it.id: it for it in self._items}
-            for cid in self._dirty:
-                if cid in mem:
-                    disk[cid] = mem[cid]
+            for cid, fn in self._pending:
+                disk[cid] = fn(disk.get(cid))
             merged = list(disk.values())
             tmp = Path(self.path).with_suffix(".jsonl.tmp")
             with open(tmp, "w", encoding="utf-8") as fh:
@@ -81,7 +84,12 @@ class CleanupTracker:
                 os.fsync(fh.fileno())
             replace_retry(tmp, self.path)
             self._items = merged
-            self._dirty = set()
+            self._pending = []
+
+    def _apply(self, item_id: str, fn: Callable[[Optional[CleanupItem]], CleanupItem]) -> CleanupItem:
+        self._pending.append((item_id, fn))
+        self._rewrite()
+        return self._get(item_id)
 
     def _emit(self, action: str, note: str) -> None:
         if self.on_event is not None:
@@ -121,11 +129,9 @@ class CleanupTracker:
             verify_required=verify_required,
             note=note,
         )
-        self._items.append(item)
-        self._dirty.add(item.id)
-        self._rewrite()
-        self._emit("cleanup_registered", f"{item.id} {item.change_type} {item.description}")
-        return item
+        res = self._apply(item.id, lambda cur: item)
+        self._emit("cleanup_registered", f"{res.id} {res.change_type} {res.description}")
+        return res
 
     # -- transitions ------------------------------------------------------
     def _get(self, item_id: str) -> CleanupItem:
@@ -144,28 +150,26 @@ class CleanupTracker:
         it = self._get(item_id)
         if it.status == CleanupStatus.WAIVED.value:
             raise CleanupError(f"{item_id} was waived; cannot mark restored")
-        it.status = CleanupStatus.RESTORED.value
-        it.restored_at = _now_iso()
-        it.restored_by = by
-        if note:
-            it.note = note
-        self._dirty.add(it.id)
-        self._rewrite()
-        self._emit("cleanup_restored", f"{it.id} {it.description}")
-        return it
+
+        def fn(cur: Optional[CleanupItem]) -> CleanupItem:
+            base = cur if cur is not None else it
+            return replace(base, status=CleanupStatus.RESTORED.value, restored_at=_now_iso(),
+                           restored_by=by, note=(note if note else base.note))
+
+        res = self._apply(it.id, fn)
+        self._emit("cleanup_restored", f"{res.id} {res.description}")
+        return res
 
     def verify(self, item_id: str, *, by: str = "") -> CleanupItem:
         self._load()
         it = self._get(item_id)
         if it.status != CleanupStatus.RESTORED.value:
             raise CleanupError(f"{item_id} must be restored before it can be verified (status={it.status})")
-        it.status = CleanupStatus.VERIFIED.value
-        it.verified_at = _now_iso()
-        it.verified_by = by
-        self._dirty.add(it.id)
-        self._rewrite()
-        self._emit("cleanup_verified", f"{it.id} {it.description}")
-        return it
+        res = self._apply(it.id, lambda cur: replace(
+            cur if cur is not None else it, status=CleanupStatus.VERIFIED.value,
+            verified_at=_now_iso(), verified_by=by))
+        self._emit("cleanup_verified", f"{res.id} {res.description}")
+        return res
 
     def waive(self, item_id: str, *, reason: str, by: str = "") -> CleanupItem:
         """Explicitly accept a residual change (e.g. the client will keep it)."""
@@ -173,22 +177,18 @@ class CleanupTracker:
             raise CleanupError("waiving a cleanup item requires a reason")
         self._load()
         it = self._get(item_id)
-        it.status = CleanupStatus.WAIVED.value
-        it.waived_reason = reason
-        it.waived_by = by
-        self._dirty.add(it.id)
-        self._rewrite()
-        self._emit("cleanup_waived", f"{it.id} {it.description}: {reason}")
-        return it
+        res = self._apply(it.id, lambda cur: replace(
+            cur if cur is not None else it, status=CleanupStatus.WAIVED.value,
+            waived_reason=reason, waived_by=by))
+        self._emit("cleanup_waived", f"{res.id} {res.description}: {reason}")
+        return res
 
     def assign(self, item_id: str, assignee: str, *, by: str = "") -> CleanupItem:
         self._load()
         it = self._get(item_id)
-        it.assignee = assignee
-        self._dirty.add(it.id)
-        self._rewrite()
-        self._emit("cleanup_assigned", f"{it.id} -> {assignee or 'unassigned'}")
-        return it
+        res = self._apply(it.id, lambda cur: replace(cur if cur is not None else it, assignee=assignee))
+        self._emit("cleanup_assigned", f"{res.id} -> {assignee or 'unassigned'}")
+        return res
 
     # -- queries ----------------------------------------------------------
     def get(self, item_id: str) -> CleanupItem:

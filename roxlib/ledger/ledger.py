@@ -30,7 +30,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from .._locking import file_lock, read_text_retry
 from .._logging import get_run_id
@@ -96,6 +96,7 @@ class OperationLedger:
     path: str
     engagement_id: str = ""
     session_id: str = ""
+    guard: Optional[Callable[[], None]] = None
     _records: List[OperationRecord] = field(default_factory=list)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -152,6 +153,8 @@ class OperationLedger:
         rec.engagement_id = self.engagement_id
         with self._lock:
             with file_lock(self.path):
+                if self.guard is not None:
+                    self.guard()  # reject a stale engagement handle before recording
                 rec.prev_hash = self._last_hash_on_disk()  # disk truth, not memory
                 rec.hash = rec.compute_hash()
                 with Path(self.path).open("a", encoding="utf-8") as f:

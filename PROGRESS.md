@@ -10,6 +10,25 @@ Legend: ✅ done & verified · 🟡 partial · ⬜ pending · ⛔ out of scope.
 - Reproduced 4 confirmed bugs against 0.2.0: authz windows lost on round-trip;
   `strict` not enforced; missing ledger → INTACT; empty ledger → INTACT.
 
+## 0.7.5 — engagement-integrity milestone — ✅ complete & verified (local)
+Fourth independent suite (`tests/test_roxlib_integrity_074.py`, 6 cases, all
+failing on 0.7.4) now green, all supplied suites unmodified. Fixes: (1) identity
+guard — stores and the ledger reject a stale engagement handle inside the write's
+locked critical section (a replaced engagement can't inherit an old session's
+writes), covering public wrappers and direct store access; (2) each mutation is
+applied to the *current on-disk row* under the lock (unrelated fields preserved,
+`occurrences` incremented exactly once under real contention, evidence links
+consistent both ways); (3) metadata round-trip restored via key-level merge vs a
+per-session baseline; (4) lock reclaims only a released/dead holder, never a live
+one by elapsed time, and writes a release marker before unlink so a lost Windows
+delete race can't wedge. Lock order: one store lock at a time, guard reads the
+manifest lock-free (no nesting). Honest limits documented (advisory local-fs lock;
+cross-store ops not atomic; same-field concurrent set is last-writer-wins, counters
+excepted). Verified: 218 tests, ~90% coverage, ruff/mypy/bandit clean, 40/40
+independent green vs a fresh 0.7.5 wheel, four-worker duplicate test 12/12
+(1 row, 41 occurrences, 41 ledger records, verified chain, exit codes 0). Windows
+only locally; Linux/macOS via CI on earlier releases. **Kept local — not pushed.**
+
 ## 0.7.4 — transactional storage hardening — ✅ complete & verified
 Third independent suite (`tests/test_roxlib_storage_073.py`, 7 cases, all failing
 on 0.7.3) now green. Fixes: the lock is **fail-closed** (raises `LockError` on

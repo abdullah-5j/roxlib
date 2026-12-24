@@ -65,6 +65,13 @@ class Engagement:
     # Manifest fields this session has deliberately changed and may persist.
     # None means "write the whole manifest" (creation / authoritative writes).
     _dirty_fields: Optional[set] = field(default_factory=set, repr=False)
+    # Snapshot of metadata at load/save, so save() can persist only the keys this
+    # session changed (merging with concurrent key changes) — an in-place edit to
+    # engagement.metadata followed by save() survives, like the 0.7.3 behaviour.
+    _metadata_baseline: Dict[str, Any] = field(default_factory=dict, repr=False)
+
+    def __post_init__(self) -> None:
+        self._metadata_baseline = dict(self.metadata)
 
     # ---- lifecycle ----
     @classmethod
@@ -126,8 +133,28 @@ class Engagement:
             self._ledger = OperationLedger(
                 str(Path(self.workdir) / "operations.jsonl"),
                 engagement_id=self.engagement_id, session_id=self.run_id,
+                guard=self._assert_identity,
             )
         return self._ledger
+
+    def _assert_identity(self) -> None:
+        """Reject a write from a stale handle: the engagement persisted at this
+        workdir must still be the one this session is bound to. Called inside each
+        store's write lock, before any blob/row/ledger record is written. Reads
+        the manifest without taking the manifest lock (no nested locks)."""
+        mp = self._manifest_path()
+        text = read_text_retry(mp)
+        if text is None:
+            raise EngagementError("engagement manifest is missing; refusing to write with a stale handle")
+        try:
+            disk_id = json.loads(text).get("engagement_id")
+        except ValueError:
+            raise EngagementError("engagement manifest is unreadable; refusing to write") from None
+        if disk_id != self.engagement_id:
+            raise EngagementError(
+                f"stale engagement handle: bound to {self.engagement_id[:12]}, "
+                f"but the manifest now holds {str(disk_id)[:12]} (engagement was replaced)"
+            )
 
     @property
     def evidence(self) -> "EvidenceVault":
@@ -137,6 +164,7 @@ class Engagement:
             self._evidence = EvidenceVault(
                 root=str(Path(self.workdir) / "evidence"),
                 engagement_id=self.engagement_id, operator=self.operator,
+                guard=self._assert_identity,
             )
         return self._evidence
 
@@ -166,6 +194,7 @@ class Engagement:
                 path=str(Path(self.workdir) / "cleanup.jsonl"),
                 engagement_id=self.engagement_id,
                 on_event=self._log_ledger_event,
+                guard=self._assert_identity,
             )
         return self._cleanup
 
@@ -181,6 +210,7 @@ class Engagement:
                 path=str(Path(self.workdir) / "findings.jsonl"),
                 engagement_id=self.engagement_id,
                 on_event=self._log_ledger_event,
+                guard=self._assert_identity,
             )
         return self._findings
 
@@ -419,10 +449,23 @@ class Engagement:
                 doc = dict(base)
                 for k in self._dirty_fields:
                     doc[k] = full[k]
+                # Metadata is merged at the key level against this session's
+                # baseline, so an in-place edit survives save() (0.7.3 behaviour)
+                # without clobbering keys another session added concurrently.
+                disk_md = dict(base.get("metadata") or {})
+                for key, val in self.metadata.items():
+                    if self._metadata_baseline.get(key) != val:
+                        disk_md[key] = val            # added or changed here
+                for key in self._metadata_baseline:
+                    if key not in self.metadata:
+                        disk_md.pop(key, None)         # deleted here
+                doc["metadata"] = disk_md
             tmp = mp.with_name("engagement.json.tmp")
             tmp.write_text(json.dumps(doc, indent=2, default=str), encoding="utf-8")
             replace_retry(tmp, mp)  # atomic swap
+            self.metadata = dict(doc.get("metadata") or {})
         self._dirty_fields = set()
+        self._metadata_baseline = dict(self.metadata)
 
     def save(self) -> None:
         """Persist deliberate field changes without clobbering another session's.

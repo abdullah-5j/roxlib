@@ -27,10 +27,10 @@ import os
 import re
 import shutil
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .._locking import file_lock, read_text_retry, replace_retry
 from ..exceptions import DependencyError, EvidenceError
@@ -74,8 +74,9 @@ class EvidenceVault:
     root: str
     engagement_id: str = ""
     operator: str = ""
+    guard: Optional[Callable[[], None]] = None
     _records: List[Evidence] = field(default_factory=list, repr=False)
-    _dirty: set = field(default_factory=set, repr=False)
+    _pending: List["Tuple[str, Callable[[Optional[Evidence]], Evidence]]"] = field(default_factory=list, repr=False)
 
     def __post_init__(self) -> None:
         Path(self.root).mkdir(parents=True, exist_ok=True)
@@ -117,6 +118,8 @@ class EvidenceVault:
 
     def _append(self, ev: Evidence) -> None:
         with file_lock(str(self._index)):
+            if self.guard is not None:
+                self.guard()  # reject a stale engagement handle before writing a blob record
             with open(self._index, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(ev.to_dict(), ensure_ascii=False) + "\n")
                 fh.flush()
@@ -124,15 +127,15 @@ class EvidenceVault:
         self._records.append(ev)
 
     def _rewrite(self) -> None:
-        """Persist metadata changes under the lock, writing back only the records
-        this session changed (``self._dirty``) on top of the current on-disk index,
-        so a concurrent ``add`` by another session is never lost."""
+        """Apply queued mutations to the current on-disk index, under the lock, so
+        a concurrent ``add`` or link by another session is never lost and reverse
+        links stay consistent; an optional guard rejects a stale handle first."""
         with file_lock(str(self._index)):
+            if self.guard is not None:
+                self.guard()
             disk = {e.id: e for e in self._read_index()}
-            mem = {e.id: e for e in self._records}
-            for eid in self._dirty:
-                if eid in mem:
-                    disk[eid] = mem[eid]
+            for eid, fn in self._pending:
+                disk[eid] = fn(disk.get(eid))
             merged = list(disk.values())
             tmp = self._index.with_suffix(".jsonl.tmp")
             with open(tmp, "w", encoding="utf-8") as fh:
@@ -142,7 +145,12 @@ class EvidenceVault:
                 os.fsync(fh.fileno())
             replace_retry(tmp, self._index)
             self._records = merged
-            self._dirty = set()
+            self._pending = []
+
+    def _apply(self, ev_id: str, fn: "Callable[[Optional[Evidence]], Evidence]") -> Evidence:
+        self._pending.append((ev_id, fn))
+        self._rewrite()
+        return self.get(ev_id)
 
     # -- adding -----------------------------------------------------------
     def add(
@@ -281,11 +289,14 @@ class EvidenceVault:
     def relate_finding(self, evidence_id: str, finding_id: str) -> Evidence:
         self._load()
         ev = self.get(evidence_id)
-        if finding_id not in ev.finding_ids:
-            ev.finding_ids.append(finding_id)
-            self._dirty.add(ev.id)
-            self._rewrite()
-        return ev
+
+        def fn(cur: Optional[Evidence]) -> Evidence:
+            base = cur if cur is not None else ev
+            if finding_id in base.finding_ids:
+                return base
+            return replace(base, finding_ids=base.finding_ids + [finding_id])
+
+        return self._apply(ev.id, fn)
 
     # -- export -----------------------------------------------------------
     def export_file(self, evidence_id: str, dest: str, *, redact: bool = False, key: Any = None) -> str:

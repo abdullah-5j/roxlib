@@ -3,6 +3,62 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.5] - 2026-12-25
+
+Integrity milestone driven by a fourth independent suite
+(`tests/test_roxlib_integrity_074.py`, 6 cases failing on 0.7.4). No new
+features. All supplied suites pass unmodified.
+
+### Fixed
+- **Engagement identity is enforced before every write.** Each store and the
+  ledger now check, inside the write's locked critical section, that the
+  engagement persisted at the workdir is still the one the session is bound to,
+  and reject a stale handle with `EngagementError` before writing any blob, row or
+  ledger record. After a pristine engagement is replaced, an old session can no
+  longer write its finding into the new engagement. Covers both the public
+  wrappers (`add_finding`, …) and direct store access.
+- **Read-validate-modify-persist runs on current state, as one unit.** Findings,
+  cleanup and evidence now apply each change as a function of the *current
+  on-disk row* inside the lock, instead of rewriting a whole row from an earlier
+  snapshot. Unrelated fields on the same row are preserved (e.g. a concurrent
+  assignment survives a status change), duplicate `occurrences` increment exactly
+  once per successful call even under 4-way process contention, and forward and
+  reverse evidence links stay consistent.
+- **Metadata round-trip restored (0.7.3 behaviour).** An in-place edit to
+  `engagement.metadata` followed by `save()` survives reload. `save()` merges
+  metadata at the key level against a per-session baseline, so additions,
+  deletions and disjoint edits by separate sessions are all preserved alongside
+  concurrent handover, closure and emergency-stop changes.
+- **Lock no longer steals from a live holder by elapsed time alone.** The lock
+  records the holder PID and is reclaimed only when the holder has released it (an
+  explicit marker written before unlink) or its process is no longer alive; a slow
+  but live writer keeps its lock. A released-but-undeleted lock file (possible when
+  a Windows delete loses a cross-process race) is still reclaimable, so contention
+  cannot wedge. A non-numeric/foreign lock file falls back to a time-based stale
+  check.
+
+### Recovery, lock order, and honest limits
+- **Lock order / no nested acquisition.** A write holds exactly one store lock at
+  a time; the identity guard reads the manifest *without* taking the manifest
+  lock, so locks are never nested and there is no lock-order cycle.
+- **Partial failure across stores.** `link_evidence` updates two files (the
+  finding and the evidence record) under separate locks; it is not a single
+  atomic transaction. Each side is idempotent (links are unioned), so re-running
+  `link_evidence` after a crash between the two writes reconciles them; the ledger
+  records the intent.
+- These are **not** database/ACID guarantees. The lock is an advisory, local
+  filesystem lock; cross-store operations are not atomic; two sessions setting the
+  *same* field of the *same* row is last-writer-wins (counters excepted — they are
+  incremented against current state, so they stay exact).
+
+### Verification
+218 tests pass; ~90% branch coverage; ruff/mypy/bandit clean. 40/40 independent +
+storage + process + integrity cases green against a freshly installed 0.7.5 wheel
+(parent imports from site-packages; workers run outside the checkout). The
+four-worker duplicate test was repeated 12× — every run: one row, 41 occurrences,
+41 ledger records, verified chain, worker exit codes 0. Tested on Windows only
+(local); Linux/macOS exercised via CI on prior releases.
+
 ## [0.7.4] - 2026-12-25
 
 Transactional storage hardening, driven by a third independent suite
