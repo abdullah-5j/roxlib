@@ -1,12 +1,12 @@
 import json
 
-from veroxlib import forecast
-from veroxlib.ledger import forecast_to_html, forecast_to_markdown, navigator_layer
+from roxlib import forecast
+from roxlib.ledger import forecast_to_html, forecast_to_markdown, navigator_layer
 
 
 def test_markdown_has_sections():
     md = forecast_to_markdown(forecast("T1003.001"))
-    assert "# Verox Foresight" in md
+    assert "# Roxlib Foresight" in md
     assert "Detectability:" in md
     assert "Rules likely to fire" in md
     assert "Quieter alternatives" in md

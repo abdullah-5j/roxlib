@@ -1,4 +1,4 @@
-# Releasing veroxlib
+# Releasing roxlib
 
 Releases are automated by [`.github/workflows/release.yml`](.github/workflows/release.yml)
 using **PyPI Trusted Publishing (OIDC)** — no API tokens are stored.
@@ -10,9 +10,9 @@ using **PyPI Trusted Publishing (OIDC)** — no API tokens are stored.
 
    | Field | Value |
    | --- | --- |
-   | PyPI Project Name | `veroxlib` |
+   | PyPI Project Name | `roxlib` |
    | Owner | `abdullah-5j` |
-   | Repository | `veroxlib` |
+   | Repository | `roxlib` |
    | Workflow | `release.yml` |
    | Environment | `pypi` |
 
@@ -23,7 +23,7 @@ using **PyPI Trusted Publishing (OIDC)** — no API tokens are stored.
 
 ## Cutting a release
 
-1. Bump `__version__` in `veroxlib/__init__.py` and update `CHANGELOG.md`.
+1. Bump `__version__` in `roxlib/__init__.py` and update `CHANGELOG.md`.
 2. Commit, tag, push:
 
    ```bash

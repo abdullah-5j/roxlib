@@ -1,0 +1,68 @@
+# roxlib — transformation progress
+
+Tracks the multi-phase effort to turn roxlib (formerly veroxlib) into a
+production-quality, offline-first SDK for managing authorized red-team engagements.
+Legend: ✅ done & verified · 🟡 partial · ⬜ pending · ⛔ out of scope.
+
+## Baseline (verified before work)
+- Renamed **veroxlib → roxlib** (package/import/CLI/brand). PyPI name `roxlib` is
+  available; `verox` was taken.
+- Reproduced 4 confirmed bugs against 0.2.0: authz windows lost on round-trip;
+  `strict` not enforced; missing ledger → INTACT; empty ledger → INTACT.
+
+## Phase 1 — reliability (target 0.2.1) — ✅ complete & verified
+- ✅ 2.1 Authorization persistence: lossless, versioned serialization; structured
+  windows; legacy migration; newer-schema rejection. Tests:
+  `test_authorization_persistence.py`.
+- ✅ 2.2 Strict-mode enforcement with typed `AuthorizationError`; restrictive
+  default for new engagements. Tests: `test_authorization_validation.py`.
+- ✅ 2.3 Emergency-stop consistency: disk-authoritative, operator/reason/timestamp
+  recorded, missing state never grants access. Tests: `test_emergency_stop_sync.py`.
+- ✅ 2.4 Ledger integrity: structured `LedgerState`, disk-read verification,
+  malformed reporting, advisory locking, disk-truth prev-hash. Tests:
+  `test_ledger_reliability.py`, `test_ledger_concurrency.py`.
+- ✅ 2.5 Engagement isolation: permanent `engagement_id`, independent session ids,
+  no init-over-existing, atomic manifest, mixing flagged. Tests:
+  `test_engagement_isolation.py`.
+- ✅ 2.6 Date/timezone correctness: naive→UTC, boundaries, deterministic clocks.
+  Tests: `test_authorization_timezones.py`.
+- ✅ 2.7 Unknown ≠ INFO 0/100 across text/MD/HTML. Tests: `test_unknown_display.py`.
+- ✅ `rox --version`; removed the author placeholder TODO.
+
+**Gate after Phase 1:** 104 tests pass · ~88% coverage · ruff/mypy/bandit clean ·
+builds to wheel+sdist. (Confirm the live numbers in the final report.)
+
+## Phase 2 — Evidence management (target 0.3.0) — ⬜ pending
+`roxlib/evidence/` — vault, integrity, redaction, retention, export; `eng.evidence`.
+
+## Phase 3 — Cleanup accountability (target 0.4.0) — ⬜ pending
+`roxlib/cleanup/` — register/verify temporary changes; closure BLOCKED until
+mandatory cleanup is resolved or an exception is recorded.
+
+## Phase 4 — Finding management (target 0.5.0) — ⬜ pending
+`roxlib/findings/` — findings, dedup, retest, CVSS (optional), statuses.
+
+## Phase 5 — Reporting (target 0.6.0) — ⬜ pending
+`roxlib/reporting/` — executive/technical reports; JSON/MD/HTML/CSV + optional
+PDF/DOCX; redaction-by-default; CSV formula-injection guards.
+
+## Phase 6 — Collaboration/handover (target 0.7.0) — ⬜ pending
+
+## Cross-cutting — 🟡 partial
+- CLI: `engagement`/`evidence`/`findings`/`cleanup`/`report`/`doctor` hierarchy,
+  JSON output, documented exit codes — 🟡 (engagement + `--version` done; rest pending).
+- CI: add Windows + macOS matrix, pip-audit, SBOM/attestation, clean-env install
+  test — ⬜ pending.
+- Docs: `docs/` set + README rewrite to the engagement positioning — 🟡
+  (README/CHANGELOG updated; `docs/` pending).
+- Architecture: move into `core/` etc. subpackages — ⬜ pending (kept flat for 0.2.1
+  to avoid churn during reliability fixes).
+
+## Out of scope (by policy)
+- ⛔ Exploitation, credential attacks, persistence, detection evasion, offensive
+  automation. roxlib stays an authorized-engagement administration + advisory tool.
+
+## Notes / honesty
+- Not published to PyPI yet (metadata ready; publish is an explicit maintainer step).
+- The hash chain is tamper-evidence of the local file, not a signature.
+- Concurrency locking is a same-host advisory lock, best-effort (never deadlocks).

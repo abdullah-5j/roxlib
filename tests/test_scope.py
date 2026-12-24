@@ -1,7 +1,7 @@
 import pytest
 
-from veroxlib.exceptions import ScopeError
-from veroxlib.scope import Scope, get_active, use_scope
+from roxlib.exceptions import ScopeError
+from roxlib.scope import Scope, get_active, use_scope
 
 
 def test_empty_permissive_and_wildcard():

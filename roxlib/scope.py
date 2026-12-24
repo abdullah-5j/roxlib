@@ -1,9 +1,9 @@
-"""Engagement scope guard (shared Verox safety primitive).
+"""Engagement scope guard (shared Roxlib safety primitive).
 
 Build a scope from hostnames, wildcard domains (``*.example.com``), IPs and CIDRs;
 ``allows``/``check`` answer whether a target is in scope. An empty scope is
 permissive. Foresight is offline and does not make network calls, so this is
-provided for the wider Verox suite (recon/web modules, roadmap) and for callers
+provided for the wider Roxlib suite (recon/web modules, roadmap) and for callers
 that want to assert scope around their own actions.
 """
 

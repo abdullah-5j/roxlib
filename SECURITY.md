@@ -2,7 +2,7 @@
 
 ## Authorized & responsible use
 
-`veroxlib` (Verox Foresight) is **advisory** offensive-security tooling intended
+`roxlib` (Roxlib Foresight) is **advisory** offensive-security tooling intended
 for **authorized** use: penetration-testing engagements with written permission,
 CTF competitions, security research on systems you own, and defensive /
 purple-team work.
@@ -15,7 +15,7 @@ authorized testing. The authors accept no liability for misuse; it is provided
 ## Security posture
 
 - No execution, no network callbacks to targets, no payload generation.
-- The only optional network access is `verox kb` pulling public MITRE ATT&CK data
+- The only optional network access is `rox kb` pulling public MITRE ATT&CK data
   from a fixed `raw.githubusercontent.com/mitre/cti` URL (behind the `[attack]`
   extra). The core engine is fully offline.
 - Untrusted input (imported Sigma rules, command strings) is parsed, never
@@ -24,6 +24,6 @@ authorized testing. The authors accept no liability for misuse; it is provided
 
 ## Reporting a vulnerability
 
-Report security issues **in veroxlib itself** privately to the maintainer rather
+Report security issues **in roxlib itself** privately to the maintainer rather
 than opening a public issue. Please include a description, impact, reproduction
 steps, and any suggested remediation.

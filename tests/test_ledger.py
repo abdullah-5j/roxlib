@@ -1,5 +1,5 @@
-from veroxlib import forecast
-from veroxlib.ledger import OperationLedger
+from roxlib import forecast
+from roxlib.ledger import OperationLedger
 
 
 def test_record_and_verify(tmp_path):

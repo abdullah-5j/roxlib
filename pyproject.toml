@@ -3,15 +3,14 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "veroxlib"
+name = "roxlib"
 dynamic = ["version"]
 description = "An offline Python SDK for running authorized red-team engagements: scope/authorization enforcement, an accountable operation ledger, and pre-execution detection forecasting (OPSEC pre-flight)."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [
-    # TODO: put your own name/email here before publishing.
-    { name = "Verox" },
+    { name = "abdullah-5j" },
 ]
 keywords = ["security", "red-team", "opsec", "detection", "mitre-attack", "sigma", "purple-team"]
 classifiers = [
@@ -42,24 +41,24 @@ dev = [
 ]
 
 [project.scripts]
-verox = "veroxlib.cli:main"
+rox = "roxlib.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/abdullah-5j/veroxlib"
-Repository = "https://github.com/abdullah-5j/veroxlib"
-Changelog = "https://github.com/abdullah-5j/veroxlib/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/abdullah-5j/roxlib"
+Repository = "https://github.com/abdullah-5j/roxlib"
+Changelog = "https://github.com/abdullah-5j/roxlib/blob/main/CHANGELOG.md"
 
 [tool.setuptools.dynamic]
-version = { attr = "veroxlib.__version__" }
+version = { attr = "roxlib.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["veroxlib*"]
+include = ["roxlib*"]
 exclude = ["tests*"]
 
 [tool.setuptools.package-data]
-veroxlib = ["py.typed", "knowledge/*.json"]
-"veroxlib.knowledge" = ["*.json"]
+roxlib = ["py.typed", "knowledge/*.json"]
+"roxlib.knowledge" = ["*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -68,18 +67,18 @@ addopts = "-q"
 [tool.ruff]
 target-version = "py39"
 line-length = 100
-src = ["veroxlib", "tests"]
+src = ["roxlib", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B"]
 ignore = ["E501"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["veroxlib"]
+known-first-party = ["roxlib"]
 
 [tool.mypy]
 python_version = "3.11"
-files = ["veroxlib"]
+files = ["roxlib"]
 warn_unused_configs = true
 no_implicit_optional = true
 check_untyped_defs = true
@@ -87,7 +86,7 @@ ignore_missing_imports = true
 
 [tool.coverage.run]
 branch = true
-source = ["veroxlib"]
+source = ["roxlib"]
 
 [tool.coverage.report]
 show_missing = true

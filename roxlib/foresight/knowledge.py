@@ -1,4 +1,4 @@
-"""Load and query the Verox knowledge pack (bundled curated seed, or a custom one)."""
+"""Load and query the Roxlib knowledge pack (bundled curated seed, or a custom one)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 from ..exceptions import KnowledgeError, UnknownTechnique
 from .model import Alternative, Indicator, TechniqueRef, TelemetryEvent
 
-_PACKAGE = "veroxlib.knowledge"
+_PACKAGE = "roxlib.knowledge"
 _PACK_FILES = {"windows": "pack.json", "linux": "pack_linux.json"}
 SUPPORTED_PLATFORMS = tuple(_PACK_FILES)
 

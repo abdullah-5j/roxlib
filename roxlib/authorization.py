@@ -1,7 +1,7 @@
 """Engagement authorization — the hardened scope for a red-team operation.
 
-An :class:`Authorization` wraps the low-level :class:`veroxlib.scope.Scope` with
-the things a real authorized engagement needs:
+An :class:`Authorization` wraps the low-level :class:`roxlib.scope.Scope` with the
+things a real authorized engagement needs:
 
 - **assets** in scope and **exclusions** that override them (an excluded host is
   never in scope, even if an asset rule would allow it);
@@ -9,12 +9,16 @@ the things a real authorized engagement needs:
   authorized dates fails;
 - optional **testing windows** (e.g. ``"Mon-Fri 18:00-06:00"``) so activity only
   passes during approved hours;
-- an **emergency stop** (kill switch) that denies everything until resumed;
+- an **emergency stop** (kill switch) that denies everything until resumed, with
+  the responsible operator, reason and timestamp recorded;
 - a reference to the **authorization document** and an append-only **change
   history**, so every scope change is accountable.
 
-``check(target)`` raises :class:`ScopeError` with a precise reason; this is the
-guard a red-team operator keeps between their tooling and the target.
+Serialization is **lossless and versioned**: every field round-trips through
+``to_dict`` / ``from_dict`` (testing windows are stored structurally), and
+``strict`` mode rejects malformed or unsafe configurations with a typed
+:class:`roxlib.exceptions.AuthorizationError` instead of silently becoming
+permissive.
 """
 
 from __future__ import annotations
@@ -23,9 +27,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, time, timezone
 from typing import Any, Dict, List, Optional
 
-from .exceptions import ScopeError
+from ._logging import get_logger
+from .exceptions import AuthorizationError, ScopeError
 from .scope import Scope
 
+logger = get_logger()
+
+SCHEMA_VERSION = 1
 _DAYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
 
 
@@ -35,7 +43,7 @@ def _now() -> datetime:
 
 def _parse_dt(value: Any) -> Optional[datetime]:
     if value is None or isinstance(value, datetime):
-        return value
+        return value.replace(tzinfo=timezone.utc) if isinstance(value, datetime) and value.tzinfo is None else value
     try:
         dt = datetime.fromisoformat(str(value))
     except ValueError:
@@ -65,15 +73,30 @@ class TestingWindow:
     end: time
 
     def contains(self, dt: datetime) -> bool:
-        if dt.weekday() not in self.days:
-            # Overnight windows also cover the early hours of the *next* day.
-            if self.end <= self.start and ((dt.weekday() - 1) % 7) in self.days and dt.time() < self.end:
-                return True
-            return False
-        t = dt.time()
-        if self.end <= self.start:  # wraps past midnight
-            return t >= self.start or t < self.end
-        return self.start <= t < self.end
+        if dt.weekday() in self.days:
+            t = dt.time()
+            if self.end <= self.start:  # wraps past midnight
+                return t >= self.start or t < self.end
+            return self.start <= t < self.end
+        # Overnight windows also cover the early hours of the day *after* an
+        # approved day (e.g. Fri 18:00-06:00 covers early Saturday).
+        if self.end <= self.start and ((dt.weekday() - 1) % 7) in self.days and dt.time() < self.end:
+            return True
+        return False
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"days": list(self.days), "start": self.start.isoformat(), "end": self.end.isoformat()}
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> Optional["TestingWindow"]:
+        try:
+            return cls(
+                days=[int(x) for x in d["days"]],
+                start=time.fromisoformat(str(d["start"])),
+                end=time.fromisoformat(str(d["end"])),
+            )
+        except (KeyError, ValueError, TypeError):
+            return None
 
     @classmethod
     def parse(cls, spec: str) -> Optional["TestingWindow"]:
@@ -117,6 +140,9 @@ class Authorization:
     windows: List[TestingWindow] = field(default_factory=list)
     authorization_ref: Optional[str] = None
     emergency_stopped: bool = False
+    stopped_at: Optional[str] = None
+    stopped_by: Optional[str] = None
+    stop_reason: Optional[str] = None
     history: List[ScopeChange] = field(default_factory=list)
     strict: bool = False
 
@@ -133,16 +159,46 @@ class Authorization:
         authorization_ref: Optional[str] = None,
         strict: bool = False,
     ) -> "Authorization":
+        issues: List[str] = []
+        starts_at = _parse_dt_checked(starts, "starts", issues)
+        expires_at = _parse_dt_checked(expires, "expires", issues)
+
+        parsed_windows: List[TestingWindow] = []
+        for spec in windows or []:
+            w = TestingWindow.parse(spec)
+            if w is None:
+                issues.append(f"malformed testing window: {spec!r}")
+            else:
+                parsed_windows.append(w)
+
+        for label, entries in (("asset", assets or []), ("exclusion", exclusions or [])):
+            for e in entries:
+                if not str(e).strip() or any(c.isspace() for c in str(e).strip()):
+                    issues.append(f"malformed {label} entry: {e!r}")
+
         auth = cls(
             assets=Scope.from_entries(assets or []),
             exclusions=Scope.from_entries(exclusions or []),
-            starts_at=_parse_dt(starts),
-            expires_at=_parse_dt(expires),
-            windows=[w for w in (TestingWindow.parse(s) for s in (windows or [])) if w is not None],
+            starts_at=starts_at,
+            expires_at=expires_at,
+            windows=parsed_windows,
             authorization_ref=authorization_ref,
             strict=strict,
         )
+        auth._validate(issues)
         return auth
+
+    def _validate(self, issues: Optional[List[str]] = None) -> None:
+        issues = list(issues or [])
+        if self.starts_at and self.expires_at and self.starts_at > self.expires_at:
+            issues.append("engagement start date is after its expiry date")
+        if self.strict and self.assets.is_empty():
+            issues.append("strict mode requires at least one authorized asset")
+        if issues:
+            if self.strict:
+                raise AuthorizationError("invalid authorization: " + "; ".join(issues))
+            for msg in issues:
+                logger.warning("authorization: %s", msg)
 
     # ---- state ----
     def is_active(self, at: Optional[datetime] = None) -> bool:
@@ -162,14 +218,10 @@ class Authorization:
         return any(w.contains(at) for w in self.windows)
 
     def allows(self, target: str, *, at: Optional[datetime] = None) -> bool:
-        if self.emergency_stopped or not self.is_active(at) or not self.in_window(at):
-            return False
-        if not self.exclusions.is_empty() and self.exclusions.allows(target):
-            return False  # explicit exclusion wins
-        return self.assets.allows(target)
+        return self.reason(target, at=at) is None
 
     def reason(self, target: str, *, at: Optional[datetime] = None) -> Optional[str]:
-        """Return why ``target`` is denied, or None if allowed."""
+        """Return why ``target`` is denied right now, or None if allowed."""
         at = at or _now()
         if self.emergency_stopped:
             return "emergency stop is active"
@@ -206,43 +258,78 @@ class Authorization:
 
     def emergency_stop(self, *, reason: str = "", actor: str = "unknown") -> "Authorization":
         self.emergency_stopped = True
+        self.stopped_at = _now().isoformat()
+        self.stopped_by = actor
+        self.stop_reason = reason
         self._log(actor, "emergency_stop", reason)
         return self
 
     def resume(self, *, actor: str = "unknown") -> "Authorization":
         self.emergency_stopped = False
+        self.stopped_at = None
+        self.stopped_by = None
+        self.stop_reason = None
         self._log(actor, "resume", "")
         return self
 
-    # ---- serialization ----
+    # ---- serialization (lossless + versioned) ----
+    @staticmethod
+    def _scope_entries(scope: Scope) -> List[str]:
+        return sorted(scope.hosts) + [f"*{w}" for w in scope.wildcards] + [str(n) for n in scope.networks]
+
     def to_dict(self) -> Dict[str, Any]:
         return {
-            "assets": sorted(self.assets.hosts) + [f"*{w}" for w in self.assets.wildcards] + [str(n) for n in self.assets.networks],
-            "exclusions": sorted(self.exclusions.hosts) + [f"*{w}" for w in self.exclusions.wildcards] + [str(n) for n in self.exclusions.networks],
+            "schema_version": SCHEMA_VERSION,
+            "assets": self._scope_entries(self.assets),
+            "exclusions": self._scope_entries(self.exclusions),
             "starts_at": self.starts_at.isoformat() if self.starts_at else None,
             "expires_at": self.expires_at.isoformat() if self.expires_at else None,
             "authorization_ref": self.authorization_ref,
-            "emergency_stopped": self.emergency_stopped,
-            "windows": [f"{w.days} {w.start.isoformat()}-{w.end.isoformat()}" for w in self.windows],
             "strict": self.strict,
+            "emergency_stopped": self.emergency_stopped,
+            "stopped_at": self.stopped_at,
+            "stopped_by": self.stopped_by,
+            "stop_reason": self.stop_reason,
+            "windows": [w.to_dict() for w in self.windows],
             "history": [h.to_dict() for h in self.history],
         }
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "Authorization":
-        auth = cls.create(
-            assets=d.get("assets"),
-            exclusions=d.get("exclusions"),
-            starts=d.get("starts_at"),
-            expires=d.get("expires_at"),
+        version = int(d.get("schema_version", 0))
+        if version > SCHEMA_VERSION:
+            raise AuthorizationError(
+                f"authorization manifest schema v{version} is newer than supported (v{SCHEMA_VERSION}); upgrade roxlib"
+            )
+        auth = cls(
+            assets=Scope.from_entries(d.get("assets") or []),
+            exclusions=Scope.from_entries(d.get("exclusions") or []),
+            starts_at=_parse_dt(d.get("starts_at")),
+            expires_at=_parse_dt(d.get("expires_at")),
             authorization_ref=d.get("authorization_ref"),
             strict=bool(d.get("strict", False)),
         )
         auth.emergency_stopped = bool(d.get("emergency_stopped", False))
+        auth.stopped_at = d.get("stopped_at")
+        auth.stopped_by = d.get("stopped_by")
+        auth.stop_reason = d.get("stop_reason")
+        for w in d.get("windows", []):
+            tw = TestingWindow.from_dict(w) if isinstance(w, dict) else TestingWindow.parse(str(w))  # migrate legacy strings
+            if tw is not None:
+                auth.windows.append(tw)
         for h in d.get("history", []):
             if isinstance(h, dict):
                 auth.history.append(ScopeChange(ts=h.get("ts", ""), actor=h.get("actor", ""), action=h.get("action", ""), detail=h.get("detail", "")))
         return auth
 
 
-__all__ = ["Authorization", "TestingWindow", "ScopeChange"]
+def _parse_dt_checked(value: Any, label: str, issues: List[str]) -> Optional[datetime]:
+    if value is None:
+        return None
+    dt = _parse_dt(value)
+    if dt is None:
+        issues.append(f"invalid {label} timestamp: {value!r}")
+    return dt
+
+
+__all__ = ["Authorization", "TestingWindow", "ScopeChange", "SCHEMA_VERSION"]

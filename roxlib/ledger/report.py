@@ -16,11 +16,13 @@ def _as_dict(fc: Any) -> Dict[str, Any]:
 
 def forecast_to_markdown(fc: Any) -> str:
     d = _as_dict(fc)
-    lines = [f"# Verox Foresight - `{d.get('action', '')}`", ""]
-    lines.append(f"**Detectability:** {d.get('level', 'info').upper()} ({d.get('score', 0)}/100) | "
-                 f"ruleset: {d.get('ruleset', '')} | platform: {d.get('platform', '')}")
+    lines = [f"# Roxlib Foresight - `{d.get('action', '')}`", ""]
     if d.get("unknown"):
-        lines.append("\n> No known technique matched; forecast unavailable.")
+        detect = "UNKNOWN — no known technique matched; forecast unavailable"
+    else:
+        detect = f"{d.get('level', 'info').upper()} ({d.get('score', 0)}/100)"
+    lines.append(f"**Detectability:** {detect} | "
+                 f"ruleset: {d.get('ruleset', '')} | platform: {d.get('platform', '')}")
     techs = d.get("techniques") or []
     if techs:
         lines.append("\n## Techniques\n")
@@ -61,6 +63,11 @@ def forecast_to_html(fc: Any) -> str:
 
     level = str(d.get("level", "info")).lower()
     color = _LEVEL_COLORS.get(level, "#607d8b")
+    if d.get("unknown"):
+        color = "#607d8b"
+        badge_text = "Detectability: UNKNOWN &mdash; forecast unavailable"
+    else:
+        badge_text = f"Detectability: {esc(level).upper()} &middot; {esc(d.get('score', 0))}/100"
     rules = "".join(
         f'<li><span class="lvl" style="background:{_LEVEL_COLORS.get(str(r.get("level")).lower(), "#777")}">'
         f'{esc(str(r.get("level")).upper())}</span> {esc(r.get("title"))} '
@@ -75,7 +82,7 @@ def forecast_to_html(fc: Any) -> str:
     techs = ", ".join(f"{esc(t.get('id'))} {esc(t.get('name'))}" for t in (d.get("techniques") or [])) or "—"
 
     return f"""<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Verox Foresight - {esc(d.get('action',''))}</title>
+<html lang="en"><head><meta charset="utf-8"><title>Roxlib Foresight - {esc(d.get('action',''))}</title>
 <style>
 body{{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;margin:0;background:#f5f6f8;color:#1a1a1a}}
 .wrap{{max-width:860px;margin:0 auto;padding:24px}}
@@ -87,18 +94,18 @@ h1{{margin:0 0 6px;font-size:20px}} h2{{font-size:15px;margin:22px 0 8px}}
 .src{{color:#888;font-size:11px}} .why{{color:#555;font-size:12px;margin-top:4px}} .delta{{color:#2e7d32;font-weight:600}}
 code{{background:#eef;border-radius:3px;padding:0 4px;font-size:12px}} footer{{color:#999;font-size:12px;text-align:center;padding:20px}}
 </style></head><body><div class="wrap">
-<header><h1>Verox Foresight - {esc(d.get('action',''))}</h1>
+<header><h1>Roxlib Foresight - {esc(d.get('action',''))}</h1>
 <div class="meta">Techniques: {techs} · ruleset {esc(d.get('ruleset',''))} · {esc(d.get('platform',''))}</div>
-<p><span class="badge">Detectability: {esc(level).upper()} · {esc(d.get('score',0))}/100</span></p></header>
+<p><span class="badge">{badge_text}</span></p></header>
 <h2>Telemetry emitted</h2><ul>{tel or '<li><em>none</em></li>'}</ul>
 <h2>Rules likely to fire</h2><ul>{rules}</ul>
 <h2>Quieter alternatives</h2><ul>{alts or '<li><em>none recorded</em></li>'}</ul>
-<footer>Verox Foresight - advisory, authorized use only. A relative loudness estimate, not a probability.</footer>
+<footer>Roxlib Foresight - advisory, authorized use only. A relative loudness estimate, not a probability.</footer>
 </div></body></html>
 """
 
 
-def navigator_layer(forecasts: List[Any], *, name: str = "Verox Foresight") -> Dict[str, Any]:
+def navigator_layer(forecasts: List[Any], *, name: str = "Roxlib Foresight") -> Dict[str, Any]:
     """Build an ATT&CK Navigator layer scoring techniques by predicted detectability."""
     techniques: List[Dict[str, Any]] = []
     seen: set = set()
@@ -120,7 +127,7 @@ def navigator_layer(forecasts: List[Any], *, name: str = "Verox Foresight") -> D
         "name": name,
         "versions": {"attack": "15", "navigator": "4.9.1", "layer": "4.5"},
         "domain": "enterprise-attack",
-        "description": "Predicted detectability by Verox Foresight (higher = louder).",
+        "description": "Predicted detectability by Roxlib Foresight (higher = louder).",
         "techniques": techniques,
         "gradient": {"colors": ["#1565c0", "#f9a825", "#c62828"], "minValue": 0, "maxValue": 100},
     }

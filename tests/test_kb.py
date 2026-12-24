@@ -1,8 +1,8 @@
 import pytest
 
-from veroxlib import kb
-from veroxlib.exceptions import DependencyError
-from veroxlib.foresight.knowledge import load_knowledge
+from roxlib import kb
+from roxlib.exceptions import DependencyError
+from roxlib.foresight.knowledge import load_knowledge
 
 SIGMA_RULE = """
 title: LSASS Dump

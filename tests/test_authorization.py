@@ -2,8 +2,8 @@ from datetime import datetime, time, timedelta, timezone
 
 import pytest
 
-from veroxlib.authorization import Authorization, TestingWindow
-from veroxlib.exceptions import ScopeError
+from roxlib.authorization import Authorization, TestingWindow
+from roxlib.exceptions import ScopeError
 
 
 def test_assets_and_exclusions():

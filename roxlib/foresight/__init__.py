@@ -1,6 +1,6 @@
-"""Verox Foresight — pre-execution detection forecasting.
+"""Roxlib Foresight — pre-execution detection forecasting.
 
-    from veroxlib.foresight import forecast
+    from roxlib.foresight import forecast
     fc = forecast("T1003.001")           # or forecast(command="reg save hklm\\sam out")
     print(fc.score, fc.level)
     for r in fc.matched_rules: print(r.level, r.title)

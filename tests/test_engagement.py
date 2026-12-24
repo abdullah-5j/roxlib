@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from veroxlib import Engagement
-from veroxlib.exceptions import ScopeError, VeroxError
+from roxlib import Engagement
+from roxlib.exceptions import RoxError, ScopeError
 
 
 def _eng(tmp_path, **kw):
@@ -71,7 +71,7 @@ def test_summary_and_missing_load(tmp_path):
     eng = _eng(tmp_path)
     eng.forecast("T1003.001")
     s = eng.summary()
-    assert s["operations"] == 1 and s["ledger_intact"] is True
+    assert s["operations"] == 1 and s["ledger_status"] == "VERIFIED"
     assert s["exclusions"] == 1
-    with pytest.raises(VeroxError):
+    with pytest.raises(RoxError):
         Engagement.load(str(tmp_path / "does-not-exist"))

@@ -1,6 +1,6 @@
 name: Release
 
-# Publishes veroxlib to PyPI via Trusted Publishing (OIDC) when a GitHub Release
+# Publishes roxlib to PyPI via Trusted Publishing (OIDC) when a GitHub Release
 # is published. No API tokens are stored. A manual dispatch targets TestPyPI.
 
 on:
@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: testpypi
-      url: https://test.pypi.org/project/veroxlib/
+      url: https://test.pypi.org/project/roxlib/
     permissions:
       id-token: write
     steps:
@@ -61,7 +61,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/project/veroxlib/
+      url: https://pypi.org/project/roxlib/
     permissions:
       id-token: write
     steps:

@@ -1,4 +1,4 @@
-"""The ``verox`` command-line interface."""
+"""The ``rox`` command-line interface."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ from .foresight.knowledge import load_knowledge
 from .ledger import OperationLedger, forecast_to_html, forecast_to_markdown, navigator_layer
 
 BANNER = (
-    "verox: authorized use only. Advisory tool — it reports what is loud, runs nothing, "
-    "and generates no evasion payloads. Set VEROX_NO_BANNER=1 to silence."
+    "rox: authorized use only. Advisory tool — it reports what is loud, runs nothing, "
+    "and generates no evasion payloads. Set ROX_NO_BANNER=1 to silence."
 )
 
 
@@ -22,12 +22,14 @@ def _banner() -> None:
     import os
     import sys
 
-    if not os.environ.get("VEROX_NO_BANNER"):
+    if not os.environ.get("ROX_NO_BANNER"):
         print(f"[!] {BANNER}", file=sys.stderr)
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="verox", description="Verox Foresight — pre-execution detection forecasting")
+    p = argparse.ArgumentParser(prog="rox", description="roxlib — offline SDK for authorized red-team engagements")
+    from . import __version__
+    p.add_argument("--version", action="version", version=f"roxlib {__version__}")
     sub = p.add_subparsers(dest="cmd")
 
     f = sub.add_parser("forecast", help="Forecast detectability of a planned action")
@@ -79,7 +81,7 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[List[str]] = None) -> int:
     _banner()
     args = _build_parser().parse_args(argv)
-    new_run_id("verox")
+    new_run_id("rox")
     setup_logger()
 
     if args.cmd == "forecast":
@@ -128,7 +130,7 @@ def _cmd_forecast(args) -> int:
 
 def _cmd_techniques(args) -> int:
     k = load_knowledge(platform=args.platform)
-    print(f"# Verox knowledge pack v{k.version} ({args.platform}) - {len(k.all_technique_ids())} techniques\n")
+    print(f"# Roxlib knowledge pack v{k.version} ({args.platform}) - {len(k.all_technique_ids())} techniques\n")
     for tid in k.all_technique_ids():
         t = k.technique_ref(tid)
         print(f"{tid:12} {t.tactic:18} {t.name}")
@@ -144,7 +146,8 @@ def _cmd_plan(args) -> int:
         forecasts.append(fc)
         if led is not None:
             led.record(fc)
-        print(f"{fc.level.upper():8} {fc.score:3}/100  {action}")
+        status = "UNKNOWN    n/a" if fc.unknown else f"{fc.level.upper():8} {fc.score:3}/100"
+        print(f"{status}  {action}")
     if args.out_navigator:
         Path(args.out_navigator).write_text(json.dumps(navigator_layer(forecasts), indent=2), encoding="utf-8")
     return 0
@@ -169,7 +172,7 @@ def _cmd_kb(args) -> int:
 
     if args.kbcmd == "scaffold":
         if not args.out:
-            print("[-] scaffold needs an output path: verox kb scaffold out.json")
+            print("[-] scaffold needs an output path: rox kb scaffold out.json")
             return 2
         try:
             n = kb.write_scaffold(args.out, platform=args.platform)
@@ -205,19 +208,25 @@ def _cmd_kb(args) -> int:
 
 def _cmd_engagement(args) -> int:
     from .engagement import Engagement
+    from .exceptions import AuthorizationError, EngagementError
 
     if args.engcmd == "new":
-        eng = Engagement.create(
-            name=args.name or "engagement", client=args.client, operator=args.operator,
-            scope=args.scope, exclusions=args.exclude, expires=args.expires,
-            authorization=args.authorization, workdir=args.workdir,
-        )
-        print(f"[+] Engagement '{eng.name}' created at {eng.workdir}")
+        try:
+            eng = Engagement.create(
+                name=args.name or "engagement", client=args.client, operator=args.operator,
+                scope=args.scope, exclusions=args.exclude, expires=args.expires,
+                authorization=args.authorization, workdir=args.workdir,
+                strict=bool(args.scope),  # restrictive once a scope is declared
+            )
+        except (AuthorizationError, EngagementError) as e:
+            print(f"[-] {e}")
+            return 2
+        print(f"[+] Engagement '{eng.name}' created at {eng.workdir} (id {eng.engagement_id[:12]})")
         return 0
 
     try:
         eng = Engagement.load(args.workdir)
-    except Exception as e:
+    except EngagementError as e:
         print(f"[-] {e}")
         return 2
 

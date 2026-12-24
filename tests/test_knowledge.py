@@ -1,7 +1,7 @@
 import pytest
 
-from veroxlib.exceptions import KnowledgeError, UnknownTechnique
-from veroxlib.foresight.knowledge import load_knowledge
+from roxlib.exceptions import KnowledgeError, UnknownTechnique
+from roxlib.foresight.knowledge import load_knowledge
 
 
 def test_pack_loads_and_has_techniques():
@@ -45,7 +45,7 @@ def test_seed_rules_present():
 
 
 def test_telemetry_helpers():
-    from veroxlib.foresight.telemetry import telemetry_for_components, telemetry_for_technique
+    from roxlib.foresight.telemetry import telemetry_for_components, telemetry_for_technique
     k = load_knowledge()
     ev = telemetry_for_technique("T1003.001", k)
     assert any(e.event_id == 10 for e in ev)

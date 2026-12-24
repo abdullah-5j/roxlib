@@ -3,7 +3,7 @@
     "version": "0.2.0",
     "attack_version": "15.1",
     "platform": "linux",
-    "note": "Curated seed pack for Verox Foresight (Linux). Telemetry is modeled on auditd record types and Sysmon-for-Linux event IDs. Seed detection rules are modeled after well-known SigmaHQ Linux rule concepts (source: verox-seed). Curated, not exhaustive; import a real Sigma Linux ruleset with --ruleset for production coverage.",
+    "note": "Curated seed pack for Roxlib Foresight (Linux). Telemetry is modeled on auditd record types and Sysmon-for-Linux event IDs. Seed detection rules are modeled after well-known SigmaHQ Linux rule concepts (source: rox-seed). Curated, not exhaustive; import a real Sigma Linux ruleset with --ruleset for production coverage.",
     "source_refs": [
       "https://attack.mitre.org/matrices/enterprise/linux/",
       "https://github.com/Sysinternals/SysmonForLinux",
@@ -101,18 +101,18 @@
       "alternatives": []}
   },
   "rules": [
-    {"id": "verox-lnx-shadow-read", "title": "Access to /etc/shadow", "level": "high", "source": "verox-seed", "technique": "T1003.008", "data_component": "file_access", "selection": "auditd PATH name=/etc/shadow; SYSCALL open"},
-    {"id": "verox-lnx-bash-history", "title": "Bash History Credential Access", "level": "low", "source": "verox-seed", "technique": "T1552.003", "data_component": "file_access", "selection": "PATH name endswith .bash_history"},
-    {"id": "verox-lnx-reverse-shell", "title": "Shell Reverse Connection (/dev/tcp)", "level": "high", "source": "verox-seed", "technique": "T1059.004", "data_component": "process_creation", "selection": "CommandLine contains /dev/tcp/ or bash -i"},
-    {"id": "verox-lnx-cron", "title": "Cron Job Created", "level": "medium", "source": "verox-seed", "technique": "T1053.003", "data_component": "scheduled_job_creation", "selection": "PATH under /etc/cron or crontab -e"},
-    {"id": "verox-lnx-systemd", "title": "Systemd Service Unit Created", "level": "medium", "source": "verox-seed", "technique": "T1543.002", "data_component": "service_creation", "selection": "PATH under /etc/systemd/system *.service"},
-    {"id": "verox-lnx-sudo", "title": "Sudo Privileged Execution", "level": "low", "source": "verox-seed", "technique": "T1548.003", "data_component": "process_creation", "selection": "EXECVE comm=sudo"},
-    {"id": "verox-lnx-setuid", "title": "Setuid Bit Set or SUID Enumeration", "level": "medium", "source": "verox-seed", "technique": "T1548.001", "data_component": "file_modification", "selection": "chmod u+s or find -perm -4000"},
-    {"id": "verox-lnx-log-wipe", "title": "System Logs Cleared/Truncated (/var/log)", "level": "critical", "source": "verox-seed", "technique": "T1070.002", "data_component": "file_deletion", "selection": "unlink/truncate under /var/log"},
-    {"id": "verox-lnx-history-clear", "title": "Shell History Cleared or Disabled", "level": "high", "source": "verox-seed", "technique": "T1070.003", "data_component": "process_creation", "selection": "CommandLine contains history -c or unset HISTFILE"},
-    {"id": "verox-lnx-chmod-777", "title": "Permissive chmod (777)", "level": "low", "source": "verox-seed", "technique": "T1222.002", "data_component": "file_modification", "selection": "chmod 777"},
-    {"id": "verox-lnx-ssh", "title": "SSH Session", "level": "low", "source": "verox-seed", "technique": "T1021.004", "data_component": "logon_session_creation", "selection": "USER_LOGIN via sshd"},
-    {"id": "verox-lnx-ingress", "title": "Ingress Tool Transfer via wget/curl", "level": "medium", "source": "verox-seed", "technique": "T1105", "data_component": "process_creation", "selection": "EXECVE comm in (wget,curl)"},
-    {"id": "verox-lnx-data-destruction", "title": "Recursive File Destruction (rm -rf / shred)", "level": "high", "source": "verox-seed", "technique": "T1485", "data_component": "file_deletion", "selection": "rm -rf or shred or dd if=/dev/zero"}
+    {"id": "rox-lnx-shadow-read", "title": "Access to /etc/shadow", "level": "high", "source": "rox-seed", "technique": "T1003.008", "data_component": "file_access", "selection": "auditd PATH name=/etc/shadow; SYSCALL open"},
+    {"id": "rox-lnx-bash-history", "title": "Bash History Credential Access", "level": "low", "source": "rox-seed", "technique": "T1552.003", "data_component": "file_access", "selection": "PATH name endswith .bash_history"},
+    {"id": "rox-lnx-reverse-shell", "title": "Shell Reverse Connection (/dev/tcp)", "level": "high", "source": "rox-seed", "technique": "T1059.004", "data_component": "process_creation", "selection": "CommandLine contains /dev/tcp/ or bash -i"},
+    {"id": "rox-lnx-cron", "title": "Cron Job Created", "level": "medium", "source": "rox-seed", "technique": "T1053.003", "data_component": "scheduled_job_creation", "selection": "PATH under /etc/cron or crontab -e"},
+    {"id": "rox-lnx-systemd", "title": "Systemd Service Unit Created", "level": "medium", "source": "rox-seed", "technique": "T1543.002", "data_component": "service_creation", "selection": "PATH under /etc/systemd/system *.service"},
+    {"id": "rox-lnx-sudo", "title": "Sudo Privileged Execution", "level": "low", "source": "rox-seed", "technique": "T1548.003", "data_component": "process_creation", "selection": "EXECVE comm=sudo"},
+    {"id": "rox-lnx-setuid", "title": "Setuid Bit Set or SUID Enumeration", "level": "medium", "source": "rox-seed", "technique": "T1548.001", "data_component": "file_modification", "selection": "chmod u+s or find -perm -4000"},
+    {"id": "rox-lnx-log-wipe", "title": "System Logs Cleared/Truncated (/var/log)", "level": "critical", "source": "rox-seed", "technique": "T1070.002", "data_component": "file_deletion", "selection": "unlink/truncate under /var/log"},
+    {"id": "rox-lnx-history-clear", "title": "Shell History Cleared or Disabled", "level": "high", "source": "rox-seed", "technique": "T1070.003", "data_component": "process_creation", "selection": "CommandLine contains history -c or unset HISTFILE"},
+    {"id": "rox-lnx-chmod-777", "title": "Permissive chmod (777)", "level": "low", "source": "rox-seed", "technique": "T1222.002", "data_component": "file_modification", "selection": "chmod 777"},
+    {"id": "rox-lnx-ssh", "title": "SSH Session", "level": "low", "source": "rox-seed", "technique": "T1021.004", "data_component": "logon_session_creation", "selection": "USER_LOGIN via sshd"},
+    {"id": "rox-lnx-ingress", "title": "Ingress Tool Transfer via wget/curl", "level": "medium", "source": "rox-seed", "technique": "T1105", "data_component": "process_creation", "selection": "EXECVE comm in (wget,curl)"},
+    {"id": "rox-lnx-data-destruction", "title": "Recursive File Destruction (rm -rf / shred)", "level": "high", "source": "rox-seed", "technique": "T1485", "data_component": "file_deletion", "selection": "rm -rf or shred or dd if=/dev/zero"}
   ]
 }

@@ -1,26 +1,26 @@
-<h1 align="center">veroxlib</h1>
+<h1 align="center">roxlib</h1>
 
 <p align="center"><b>The offline Python SDK for running authorized red-team engagements.</b><br>
 Enforce scope · forecast detection before you act · keep a tamper-evident record.</p>
 
 <p align="center">
-<a href="https://github.com/abdullah-5j/veroxlib/actions/workflows/ci.yml"><img src="https://github.com/abdullah-5j/veroxlib/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-<a href="https://pypi.org/project/veroxlib/"><img src="https://img.shields.io/pypi/v/veroxlib.svg" alt="PyPI"></a>
+<a href="https://github.com/abdullah-5j/roxlib/actions/workflows/ci.yml"><img src="https://github.com/abdullah-5j/roxlib/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+<a href="https://pypi.org/project/roxlib/"><img src="https://img.shields.io/pypi/v/roxlib.svg" alt="PyPI"></a>
 <img src="https://img.shields.io/badge/python-3.9%E2%80%933.13-blue.svg" alt="Python 3.9-3.13">
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="MIT License"></a>
 </p>
 
-> ⚠️ **Authorized use only, and advisory by design.** Verox is a planning aid: it
+> ⚠️ **Authorized use only, and advisory by design.** Roxlib is a planning aid: it
 > reports what is *loud*. It **executes nothing** and **generates no evasion or
 > bypass payloads** — which is also why it works as a purple-team bridge. Use it
-> only in support of authorized testing. Set `VEROX_NO_BANNER=1` to silence the
+> only in support of authorized testing. Set `ROX_NO_BANNER=1` to silence the
 > CLI notice.
 
 ---
 
 ## What it does
 
-You hand Verox a *planned* action — an ATT&CK technique id or a modeled command —
+You hand Roxlib a *planned* action — an ATT&CK technique id or a modeled command —
 and, before you run it, it tells you:
 
 - the **telemetry** that action emits (Sysmon / Windows Security event IDs),
@@ -34,26 +34,26 @@ it does **not** string-match attacker-controlled command flags (which is trivial
 evaded), so the forecast reflects what the action *actually generates*.
 
 ```python
-import veroxlib
+import roxlib
 
-fc = veroxlib.forecast("T1003.001")                     # LSASS dump
+fc = roxlib.forecast("T1003.001")                     # LSASS dump
 print(fc.level, fc.score)                             # -> high 59
 for r in fc.matched_rules:
     print(r.level, r.title, "::", r.why)
 for a in fc.alternatives:
     print(a.option, f"(~{a.expected_delta})")
 
-veroxlib.forecast(command=r"wevtutil cl Security").level # -> 'critical'
-veroxlib.forecast("ipconfig /all").level                 # -> 'info' (quiet)
+roxlib.forecast(command=r"wevtutil cl Security").level # -> 'critical'
+roxlib.forecast("ipconfig /all").level                 # -> 'info' (quiet)
 ```
 
 ## Manage an engagement
 
-veroxlib wraps the administrative lifecycle of an authorized op — scope, OPSEC
+roxlib wraps the administrative lifecycle of an authorized op — scope, OPSEC
 pre-flight, and an accountable record — entirely offline:
 
 ```python
-from veroxlib import Engagement
+from roxlib import Engagement
 
 eng = Engagement.create(
     "Project Phoenix", client="Example Corp", operator="abdullah",
@@ -76,17 +76,17 @@ hash-chained and fsync-durable, so the engagement is a reproducible, tamper-evid
 record. From the CLI:
 
 ```bash
-verox engagement new ./phoenix --name "Project Phoenix" --scope "*.example.com" --exclude vpn.example.com --expires 2026-12-31
-verox engagement show ./phoenix
-verox engagement stop ./phoenix --reason "client paused"
-verox engagement verify ./phoenix
+rox engagement new ./phoenix --name "Project Phoenix" --scope "*.example.com" --exclude vpn.example.com --expires 2026-12-31
+rox engagement show ./phoenix
+rox engagement stop ./phoenix --reason "client paused"
+rox engagement verify ./phoenix
 ```
 
 ## Install
 
 ```bash
-pip install veroxlib                 # core engine (dependency-free, offline)
-pip install "veroxlib[sigma]"        # + import your own SigmaHQ rule directory
+pip install roxlib                 # core engine (dependency-free, offline)
+pip install "roxlib[sigma]"        # + import your own SigmaHQ rule directory
 ```
 
 The core ships a **curated knowledge pack** (ATT&CK data-component → Sysmon/Security
@@ -96,13 +96,13 @@ plus seed detection rules). No network, no heavy deps.
 ## CLI
 
 ```bash
-verox forecast T1003.001                     # human-readable forecast
-verox forecast "reg save hklm\sam out.hiv"   # classify a command, then forecast
-verox forecast T1003.001 --ruleset ./sigma   # match against YOUR Sigma rules
-verox forecast T1070.001 --json --out-html report.html --out-navigator layer.json
-verox plan actions.txt --ledger ops.jsonl    # forecast a list; record each
-verox techniques                             # list covered techniques
-verox verify-ledger ops.jsonl                # prove the op log wasn't altered
+rox forecast T1003.001                     # human-readable forecast
+rox forecast "reg save hklm\sam out.hiv"   # classify a command, then forecast
+rox forecast T1003.001 --ruleset ./sigma   # match against YOUR Sigma rules
+rox forecast T1070.001 --json --out-html report.html --out-navigator layer.json
+rox plan actions.txt --ledger ops.jsonl    # forecast a list; record each
+rox techniques                             # list covered techniques
+rox verify-ledger ops.jsonl                # prove the op log wasn't altered
 ```
 
 ### Bring your own detections
@@ -115,7 +115,7 @@ coverage-gap view for the blue team.
 ### Reproducible operation ledger
 
 Every forecast can be appended to an append-only, **hash-chained** JSONL ledger
-(`--ledger`). `verox verify-ledger` recomputes the chain and reports `INTACT` or
+(`--ledger`). `rox verify-ledger` recomputes the chain and reports `INTACT` or
 `TAMPERED` — turning an engagement into an auditable, reproducible record.
 
 ### ATT&CK Navigator
@@ -144,17 +144,17 @@ The packs are a **curated seed**, designed to be extended; point `--ruleset` at 
 real Sigma rule directory for production detection coverage. Cloud audit logs and
 an infrastructure-exposure pillar are on the roadmap.
 
-## Knowledge base (`verox kb`)
+## Knowledge base (`rox kb`)
 
 Extend coverage from authoritative sources:
 
 ```bash
-verox kb coverage --ruleset ./sigma         # which pack techniques YOUR Sigma rules cover
-verox kb coverage --attack                  # % of all ATT&CK the pack covers (needs [attack])
-verox kb scaffold new_pack.json --platform windows   # generate a pack skeleton from ATT&CK
+rox kb coverage --ruleset ./sigma         # which pack techniques YOUR Sigma rules cover
+rox kb coverage --attack                  # % of all ATT&CK the pack covers (needs [attack])
+rox kb scaffold new_pack.json --platform windows   # generate a pack skeleton from ATT&CK
 ```
 
-`pip install "veroxlib[attack]"` enables pulling live MITRE ATT&CK (via
+`pip install "roxlib[attack]"` enables pulling live MITRE ATT&CK (via
 `attackcti` / `mitreattack-python`); the core engine stays offline.
 
 ## Design posture
@@ -170,10 +170,10 @@ verox kb scaffold new_pack.json --platform windows   # generate a pack skeleton 
 
 ```bash
 pip install -e ".[dev,sigma]"
-pytest --cov=veroxlib --cov-report=term-missing   # 57 tests, ~90% coverage
+pytest --cov=roxlib --cov-report=term-missing   # 57 tests, ~90% coverage
 ruff check .      # clean
 mypy              # clean
-bandit -r veroxlib -ll   # clean
+bandit -r roxlib -ll   # clean
 ```
 
 MIT licensed. See [LICENSE](LICENSE). Not affiliated with MITRE, SpecterOps, or

@@ -46,7 +46,7 @@ class RuleMatch:
     id: str
     title: str
     level: str           # critical|high|medium|low
-    source: str          # "verox-seed" | "sigmahq" | user ruleset name
+    source: str          # "rox-seed" | "sigmahq" | user ruleset name
     technique: str
     why: str             # explainable reason this rule applies
 
@@ -86,7 +86,7 @@ class Forecast:
     score: int = 0
     level: str = "info"
     score_breakdown: List[ScoreContribution] = field(default_factory=list)
-    ruleset: str = "verox-seed"
+    ruleset: str = "rox-seed"
     platform: str = "windows"
     unknown: bool = False
     notes: List[str] = field(default_factory=list)

@@ -1,18 +1,18 @@
-"""verox — pre-execution detection forecasting for red teams.
+"""rox — pre-execution detection forecasting for red teams.
 
-    from veroxlib import forecast
+    from roxlib import forecast
     fc = forecast("T1003.001")                  # or forecast(command="reg save hklm\\sam o")
     print(fc.level, fc.score)                    # e.g. "high 62"
     for r in fc.matched_rules: print(r.level, r.title)
     for a in fc.alternatives: print(a.option, a.expected_delta)
 
-Verox models the *telemetry* a planned offensive action emits (ATT&CK technique
+Roxlib models the *telemetry* a planned offensive action emits (ATT&CK technique
 -> data components -> Sysmon/Windows Security events), predicts which detection
 rules would fire, scores detectability (explainably), and suggests quieter
 alternatives — before execution. It is advisory: it executes nothing and
 generates no evasion payloads, which also makes it a purple-team bridge.
 
-Importing verox configures no logging and opens no sockets.
+Importing rox configures no logging and opens no sockets.
 """
 
 import logging
@@ -25,16 +25,16 @@ from .exceptions import (
     ClassificationError,
     DependencyError,
     KnowledgeError,
+    RoxError,
     RulesetError,
     ScopeError,
     UnknownTechnique,
-    VeroxError,
 )
 from .foresight import Forecast, forecast, forecast_command, forecast_technique
 from .ledger import OperationLedger
 from .scope import Scope, use_scope
 
-logging.getLogger("verox").addHandler(logging.NullHandler())
+logging.getLogger("rox").addHandler(logging.NullHandler())
 
 __all__ = [
     "forecast",
@@ -58,7 +58,7 @@ __all__ = [
     "new_run_id",
     "set_run_id",
     "get_run_id",
-    "VeroxError",
+    "RoxError",
     "KnowledgeError",
     "UnknownTechnique",
     "ClassificationError",
@@ -68,5 +68,5 @@ __all__ = [
     "__version__",
 ]
 
-__version__ = "0.2.0"
-__author__ = "Verox"
+__version__ = "0.2.1"
+__author__ = "abdullah-5j"

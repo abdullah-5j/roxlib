@@ -1,7 +1,7 @@
 import pytest
 
-from veroxlib import forecast
-from veroxlib.exceptions import ClassificationError, UnknownTechnique
+from roxlib import forecast
+from roxlib.exceptions import ClassificationError, UnknownTechnique
 
 
 def test_technique_forecast_fields():
@@ -32,8 +32,8 @@ def test_only_relevant_rules_fire():
     # just because they share a generic "process creation" component.
     fc = forecast("T1003.001")
     ids = {r.id for r in fc.matched_rules}
-    assert "veroxlib-schtasks-create" not in ids
-    assert "veroxlib-local-account-4720" not in ids
+    assert "roxlib-schtasks-create" not in ids
+    assert "roxlib-local-account-4720" not in ids
 
 
 def test_command_is_classified_by_behavior():
@@ -85,7 +85,7 @@ def test_linux_platform_pack():
 
 
 def test_linux_and_windows_packs_are_distinct():
-    from veroxlib.foresight.knowledge import load_knowledge
+    from roxlib.foresight.knowledge import load_knowledge
     win = set(load_knowledge(platform="windows").all_technique_ids())
     lnx = set(load_knowledge(platform="linux").all_technique_ids())
     assert "T1003.001" in win and "T1003.001" not in lnx
@@ -94,7 +94,7 @@ def test_linux_and_windows_packs_are_distinct():
 
 
 def test_every_technique_forecasts_cleanly():
-    from veroxlib.foresight.knowledge import load_knowledge
+    from roxlib.foresight.knowledge import load_knowledge
     k = load_knowledge()
     ids = k.all_technique_ids()
     assert len(ids) >= 45, f"expected >=45 techniques, got {len(ids)}"

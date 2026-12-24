@@ -4,7 +4,7 @@ Two rule sources, matched uniformly against a forecast's techniques and modeled
 telemetry (we are pre-execution, so we match by technique + data component, not by
 concrete field values of an attacker-controlled command):
 
-- the bundled **verox-seed** rules (offline, deterministic baseline);
+- the bundled **rox-seed** rules (offline, deterministic baseline);
 - an imported **real SigmaHQ ruleset** directory (``--ruleset``), parsed with
   PyYAML (the ``[sigma]`` extra) — matched via its ``tags: attack.tXXXX`` and
   ``logsource.category``, so your own detection coverage drives the forecast.
@@ -44,7 +44,7 @@ def match_seed_rules(knowledge: Knowledge, technique_ids: List[str]) -> List[Rul
                 id=str(r.get("id", "")),
                 title=str(r.get("title", "")),
                 level=str(r.get("level", "medium")),
-                source=str(r.get("source", "verox-seed")),
+                source=str(r.get("source", "rox-seed")),
                 technique=tech or (technique_ids[0] if technique_ids else ""),
                 why=why,
             )
@@ -78,7 +78,7 @@ def load_sigma_ruleset(path: str) -> Tuple[str, List[Dict[str, Any]]]:
     try:
         import yaml  # type: ignore
     except Exception as e:  # pragma: no cover
-        raise DependencyError("Importing a Sigma ruleset needs PyYAML (pip install verox[sigma])") from e
+        raise DependencyError("Importing a Sigma ruleset needs PyYAML (pip install rox[sigma])") from e
 
     files: List[str] = []
     if os.path.isdir(path):

@@ -1,4 +1,4 @@
-"""Opt-in logging with a context-local run id. Importing verox configures nothing."""
+"""Opt-in logging with a context-local run id. Importing rox configures nothing."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import uuid
 
 _run_id: contextvars.ContextVar[str] = contextvars.ContextVar("verox_run_id", default="")
 
-LOGGER_NAME = "verox"
+LOGGER_NAME = "rox"
 
 
 def get_logger(name: str = LOGGER_NAME) -> logging.Logger:
@@ -47,7 +47,7 @@ def setup_logger(name: str = LOGGER_NAME, level: int = logging.INFO) -> logging.
         )
         handler.addFilter(RunIdFilter())
         logger.addHandler(handler)
-        env_level = os.environ.get("VEROX_LOG_LEVEL", "")
+        env_level = os.environ.get("ROX_LOG_LEVEL", "")
         logger.setLevel(int(env_level) if env_level.isdigit() else level)
     return logger
 

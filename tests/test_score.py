@@ -1,9 +1,9 @@
-from veroxlib.foresight.model import Indicator, RuleMatch
-from veroxlib.foresight.score import score_forecast
+from roxlib.foresight.model import Indicator, RuleMatch
+from roxlib.foresight.score import score_forecast
 
 
 def _rule(level, rid="r"):
-    return RuleMatch(id=rid, title="t", level=level, source="veroxlib-seed", technique="T1", why="w")
+    return RuleMatch(id=rid, title="t", level=level, source="roxlib-seed", technique="T1", why="w")
 
 
 def test_empty_is_info_zero():

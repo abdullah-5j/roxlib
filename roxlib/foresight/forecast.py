@@ -48,7 +48,7 @@ def forecast(
             command = action
     label = (technique or command or action or "").strip()
     notes: List[str] = []
-    ruleset_name = "verox-seed"
+    ruleset_name = "rox-seed"
 
     if technique is not None:
         tid = technique.strip().upper()
@@ -75,10 +75,10 @@ def forecast(
     indicators: List[Indicator] = [ind for t in technique_ids for ind in k.indicators_for(t)]
 
     rules: List[RuleMatch] = match_seed_rules(k, technique_ids)
-    if ruleset and ruleset not in ("verox-seed", ""):
+    if ruleset and ruleset not in ("rox-seed", ""):
         name, sigma_rules = load_sigma_ruleset(ruleset)
         rules += match_sigma_rules(sigma_rules, name, technique_ids)
-        ruleset_name = f"verox-seed + {name}"
+        ruleset_name = f"rox-seed + {name}"
         notes.append(f"Imported {len(sigma_rules)} rule(s) from {name}.")
 
     score, level, breakdown = score_forecast(rules, indicators)

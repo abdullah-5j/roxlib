@@ -48,9 +48,9 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install --upgrade pip && pip install -e ".[dev,sigma]"
-      - run: pytest --cov=veroxlib --cov-report=term-missing
+      - run: pytest --cov=roxlib --cov-report=term-missing
         env:
-          VEROX_NO_BANNER: "1"
+          ROX_NO_BANNER: "1"
 
   security:
     name: SAST (bandit)
@@ -61,7 +61,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install --upgrade pip && pip install "bandit[toml]>=1.7,<2"
-      - run: bandit -r veroxlib -ll
+      - run: bandit -r roxlib -ll
 
   packaging:
     name: Packaging Checks
@@ -77,4 +77,4 @@ jobs:
       - name: Validate wheel install (offline pack bundled)
         run: |
           python -m pip install --force-reinstall dist/*.whl
-          python -c "import veroxlib; print(veroxlib.__version__); print(veroxlib.forecast('T1003.001').level)"
+          python -c "import roxlib; print(roxlib.__version__); print(roxlib.forecast('T1003.001').level)"

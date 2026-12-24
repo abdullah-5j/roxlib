@@ -1,13 +1,13 @@
 """Knowledge-base tooling: pull full MITRE ATT&CK and analyse/scaffold packs.
 
-This is the ``verox kb`` surface. It answers three questions:
+This is the ``rox kb`` surface. It answers three questions:
 
 - **ATT&CK coverage** — of all ATT&CK techniques for a platform, how many does a
   pack cover? (needs the ``[attack]`` extra to pull live ATT&CK data).
 - **Sigma coverage** — for a pack's techniques, how many are covered by *your*
   SigmaHQ ruleset? (needs the ``[sigma]`` extra + a rule directory).
 - **Scaffold** — generate a pack skeleton for every ATT&CK technique, with data
-  components normalised to Verox's telemetry map, ready for a human to curate
+  components normalised to Roxlib's telemetry map, ready for a human to curate
   indicators, command signatures and quieter alternatives.
 
 The engine never needs this at runtime — it ships a curated pack. ``kb`` is for
@@ -37,7 +37,7 @@ class AttackTechnique:
 
 
 def normalize_component(name: str) -> str:
-    """Normalise an ATT&CK data-component name to a Verox pack key.
+    """Normalise an ATT&CK data-component name to a Roxlib pack key.
 
     "Process: Process Creation" / "Process Creation" -> "process_creation".
     """
@@ -54,7 +54,7 @@ def fetch_attack_techniques(domain: str = "enterprise-attack", platform: Optiona
     techniques = _fetch_via_attackcti(domain) or _fetch_via_mitreattack(domain)
     if techniques is None:
         raise DependencyError(
-            "Pulling ATT&CK needs an extra: pip install 'veroxlib[attack]' (attackcti or mitreattack-python)"
+            "Pulling ATT&CK needs an extra: pip install 'roxlib[attack]' (attackcti or mitreattack-python)"
         )
     if platform:
         plat = platform.lower()

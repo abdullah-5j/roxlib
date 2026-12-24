@@ -1,5 +1,5 @@
-from veroxlib.foresight.classify import classify_command, looks_like_technique
-from veroxlib.foresight.knowledge import load_knowledge
+from roxlib.foresight.classify import classify_command, looks_like_technique
+from roxlib.foresight.knowledge import load_knowledge
 
 
 def test_looks_like_technique():

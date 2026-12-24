@@ -1,6 +1,6 @@
-# Contributing to veroxlib
+# Contributing to roxlib
 
-Thanks for your interest! `veroxlib` is advisory security tooling — contributions
+Thanks for your interest! `roxlib` is advisory security tooling — contributions
 should support authorized testing and defensive/purple-team use, never evasion or
 unauthorized access.
 
@@ -17,18 +17,18 @@ pre-commit install
 ```bash
 ruff check .            # lint
 mypy                    # type-check (clean)
-pytest --cov=veroxlib   # tests, 80% floor
-bandit -r veroxlib -ll  # SAST
+pytest --cov=roxlib   # tests, 80% floor
+bandit -r roxlib -ll  # SAST
 ```
 
 ## Extending the knowledge pack
 
-The curated packs live in `veroxlib/knowledge/` (`pack.json` = Windows,
+The curated packs live in `roxlib/knowledge/` (`pack.json` = Windows,
 `pack_linux.json` = Linux). A technique entry needs: `name`, `tactic`,
 `data_components` (keys defined in `data_components`), `indicators` (with a
 `loudness`), `command_patterns` (behavior signatures, **not** attacker-controlled
 substrings), and optional `alternatives`. Add seed `rules` tagged with the
-technique id. Use `verox kb scaffold` to generate a starting point from ATT&CK,
+technique id. Use `rox kb scaffold` to generate a starting point from ATT&CK,
 then curate it.
 
 Keep the design honest: model telemetry, don't string-match; an unrecognised

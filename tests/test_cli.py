@@ -1,12 +1,12 @@
 import json
 
-from veroxlib import cli
+from roxlib import cli
 
 
 def test_cli_forecast_text(capsys):
     assert cli.main(["forecast", "T1003.001"]) == 0
     out = capsys.readouterr().out
-    assert "Verox Foresight" in out and "Detectability:" in out
+    assert "Roxlib Foresight" in out and "Detectability:" in out
 
 
 def test_cli_forecast_json(capsys):

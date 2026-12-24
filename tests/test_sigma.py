@@ -1,5 +1,5 @@
-from veroxlib.foresight.knowledge import load_knowledge
-from veroxlib.foresight.sigma import load_sigma_ruleset, match_seed_rules, match_sigma_rules
+from roxlib.foresight.knowledge import load_knowledge
+from roxlib.foresight.sigma import load_sigma_ruleset, match_seed_rules, match_sigma_rules
 
 SIGMA_RULE = """
 title: LSASS Memory Dump via Comsvcs
@@ -42,6 +42,6 @@ def test_import_and_match_real_sigma(tmp_path):
 def test_ruleset_path_missing(tmp_path):
     import pytest
 
-    from veroxlib.exceptions import RulesetError
+    from roxlib.exceptions import RulesetError
     with pytest.raises(RulesetError):
         load_sigma_ruleset(str(tmp_path / "nope"))
