@@ -20,6 +20,7 @@ It performs no offensive actions itself.
 
 from __future__ import annotations
 
+import copy
 import json
 import uuid
 from dataclasses import dataclass, field
@@ -71,7 +72,7 @@ class Engagement:
     _metadata_baseline: Dict[str, Any] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
-        self._metadata_baseline = dict(self.metadata)
+        self._metadata_baseline = copy.deepcopy(self.metadata)
 
     # ---- lifecycle ----
     @classmethod
@@ -446,15 +447,26 @@ class Engagement:
             if base is None or self._dirty_fields is None:
                 doc = full
             else:
+                # Not a creation/authoritative write: this is an ordinary save by a
+                # bound session. Reject it if the engagement on disk is no longer the
+                # one this session is bound to (it was replaced), so a stale handle
+                # cannot write its operator/closure/stop/metadata into the new one.
+                disk_id = base.get("engagement_id")
+                if disk_id is not None and disk_id != self.engagement_id:
+                    raise EngagementError(
+                        f"stale engagement handle: bound to {self.engagement_id[:12]}, "
+                        f"but the manifest now holds {str(disk_id)[:12]} (engagement was replaced)"
+                    )
                 doc = dict(base)
                 for k in self._dirty_fields:
                     doc[k] = full[k]
                 # Metadata is merged at the key level against this session's
-                # baseline, so an in-place edit survives save() (0.7.3 behaviour)
-                # without clobbering keys another session added concurrently.
+                # (deep-copied) baseline, so an in-place edit survives save() without
+                # clobbering keys another session added. A missing key is distinct
+                # from an explicit None.
                 disk_md = dict(base.get("metadata") or {})
                 for key, val in self.metadata.items():
-                    if self._metadata_baseline.get(key) != val:
+                    if key not in self._metadata_baseline or self._metadata_baseline[key] != val:
                         disk_md[key] = val            # added or changed here
                 for key in self._metadata_baseline:
                     if key not in self.metadata:
@@ -463,9 +475,9 @@ class Engagement:
             tmp = mp.with_name("engagement.json.tmp")
             tmp.write_text(json.dumps(doc, indent=2, default=str), encoding="utf-8")
             replace_retry(tmp, mp)  # atomic swap
-            self.metadata = dict(doc.get("metadata") or {})
+            self.metadata = copy.deepcopy(doc.get("metadata") or {})
         self._dirty_fields = set()
-        self._metadata_baseline = dict(self.metadata)
+        self._metadata_baseline = copy.deepcopy(self.metadata)
 
     def save(self) -> None:
         """Persist deliberate field changes without clobbering another session's.

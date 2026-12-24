@@ -2,102 +2,54 @@
 read-modify-write on the JSONL stores so concurrent sessions cannot lose each
 other's records.
 
-The lock is a ``.lock`` file created with ``O_EXCL`` (so creation is the atomic
-acquire) that records the holder's PID. Its guarantees:
+The lock is a ``.lock`` file created with ``O_EXCL`` (creation is the atomic
+acquire) and removed on release. Its guarantees:
 
 * **Fail-closed**: the critical section runs only while the lock is held; if it
-  cannot be acquired within ``timeout`` a :class:`roxlib.exceptions.LockError`
-  is raised and no write happens.
-* **No time-based theft of a live lock**: a waiter reclaims the lock only when the
-  recorded holder has released it (an explicit ``0`` marker) or its process is no
-  longer alive. A *slow but live* writer keeps its lock no matter how much time
-  passes. (A non-numeric/legacy lock file falls back to a generous time-based
-  staleness check so a foreign stale file cannot wedge the tool forever.)
-* **Self-healing**: on release the holder writes a ``0`` marker *before* trying to
-  delete the file, so even if the delete loses a cross-process race on Windows the
-  next waiter can still reclaim it; and a crashed holder's PID is detected as
-  dead.
+  cannot be acquired within ``timeout`` a :class:`roxlib.exceptions.LockError` is
+  raised and no write happens.
+* **Self-healing**: a lock whose file has not been touched for ``stale`` seconds
+  is treated as abandoned by a crashed holder and reclaimed, so the tool can never
+  wedge permanently. The acquire path never *opens/reads* the lock file (it only
+  stats its mtime), which is what keeps release races off Windows: a waiter can
+  never hold the lock file open and block the holder's delete.
+
+Scope note: this is an advisory, same-host lock that serialises roxlib's own
+writers. It is not a distributed lock and makes no database/ACID guarantee. A
+critical section is a single short JSONL rewrite (milliseconds), well under
+``stale``; a pathologically slow holder is the only case the staleness window is
+meant to recover from.
 """
 
 from __future__ import annotations
 
 import contextlib
 import os
-import sys
 import time
 from typing import Iterator, Optional
 
 from .exceptions import LockError
 
-_RELEASED = "0"
-
-
-def _pid_alive(pid: int) -> bool:
-    """Best-effort, side-effect-free check that process ``pid`` is running."""
-    if pid <= 0:
-        return False
-    if sys.platform == "win32":
-        try:
-            import ctypes
-
-            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-            STILL_ACTIVE = 259
-            k = ctypes.windll.kernel32
-            h = k.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
-            if not h:
-                return False
-            try:
-                code = ctypes.c_ulong()
-                if not k.GetExitCodeProcess(h, ctypes.byref(code)):
-                    return True
-                return code.value == STILL_ACTIVE
-            finally:
-                k.CloseHandle(h)
-        except Exception:  # noqa: BLE001 - never crash the lock on a liveness probe
-            return True
-    try:
-        os.kill(pid, 0)  # POSIX: signal 0 only probes, never kills
-    except ProcessLookupError:
-        return False
-    except (PermissionError, OSError):
-        return True
-    return True
-
-
-def _read_lock(lock: str) -> Optional[str]:
-    try:
-        with open(lock, encoding="ascii") as fh:
-            return fh.read().strip()
-    except (OSError, ValueError):
-        return None
-
 
 @contextlib.contextmanager
-def file_lock(path: str, *, timeout: float = 10.0, stale: float = 120.0) -> Iterator[None]:
+def file_lock(path: str, *, timeout: float = 10.0, stale: float = 30.0) -> Iterator[None]:
     lock = path + ".lock"
     fd: Optional[int] = None
     start = time.time()
     while True:
         try:
-            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_RDWR)
-            os.write(fd, str(os.getpid()).encode("ascii"))
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             break
         except (FileExistsError, PermissionError):
-            content = _read_lock(lock)
-            reclaim = False
-            if content == _RELEASED:
-                reclaim = True  # holder released but could not delete the file
-            elif content is not None and content.isdigit():
-                reclaim = not _pid_alive(int(content))  # steal only from a dead holder
-            else:
-                try:  # empty/non-numeric/unreadable: fall back to time-based staleness
-                    reclaim = time.time() - os.path.getmtime(lock) > stale
-                except OSError:
-                    reclaim = False
-            if reclaim:
-                with contextlib.suppress(OSError):
+            # Contended (Windows reports a pending-delete lock as PermissionError).
+            # Only stat the mtime — never open the file — so we can't block a
+            # concurrent holder's delete. Reclaim an abandoned (stale) lock.
+            try:
+                if time.time() - os.path.getmtime(lock) > stale:
                     os.unlink(lock)
-                continue
+                    continue
+            except OSError:
+                pass
             if time.time() - start > timeout:
                 raise LockError(
                     f"could not acquire lock {lock} within {timeout}s; refusing to write unlocked"
@@ -106,15 +58,10 @@ def file_lock(path: str, *, timeout: float = 10.0, stale: float = 120.0) -> Iter
     try:
         yield
     finally:
-        # Mark released before unlinking, so a waiter can reclaim even if the
-        # delete loses a cross-process race (Windows) and the file lingers.
-        with contextlib.suppress(OSError):
-            os.lseek(fd, 0, os.SEEK_SET)
-            os.write(fd, _RELEASED.encode("ascii"))
-            os.ftruncate(fd, 1)
-        os.close(fd)
-        with contextlib.suppress(OSError):
-            os.unlink(lock)
+        if fd is not None:
+            os.close(fd)
+            with contextlib.suppress(OSError):
+                os.unlink(lock)
 
 
 def read_text_retry(path: "os.PathLike[str] | str", *, attempts: int = 50, delay: float = 0.01) -> Optional[str]:

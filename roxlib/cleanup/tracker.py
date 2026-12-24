@@ -18,13 +18,14 @@ import uuid
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional
 
 from .._locking import file_lock, read_text_retry, replace_retry
 from ..exceptions import CleanupError
 from .models import CHANGE_TYPES, CleanupItem, CleanupStatus
 
-Mutation = Tuple[str, Callable[[Optional[CleanupItem]], CleanupItem]]
+# Given the current {id: item} map, mutate it in place and return the affected id.
+Mutation = Callable[[Dict[str, CleanupItem]], str]
 
 
 def _now_iso() -> str:
@@ -65,16 +66,15 @@ class CleanupTracker:
     def _load(self) -> None:
         self._items = self._read_file()
 
-    def _rewrite(self) -> None:
-        """Apply queued mutations to the current on-disk items, under the lock, so
-        a writer changes only its own item/fields and never rolls back a concurrent
-        edit; an optional guard rejects a stale engagement handle before writing."""
+    def _rewrite(self) -> Optional[str]:
+        """Apply the queued mutation(s) to current on-disk items, under the lock."""
+        affected: Optional[str] = None
         with file_lock(self.path):
             if self.guard is not None:
                 self.guard()
             disk = {it.id: it for it in self._read_file()}
-            for cid, fn in self._pending:
-                disk[cid] = fn(disk.get(cid))
+            for fn in self._pending:
+                affected = fn(disk)
             merged = list(disk.values())
             tmp = Path(self.path).with_suffix(".jsonl.tmp")
             with open(tmp, "w", encoding="utf-8") as fh:
@@ -85,11 +85,18 @@ class CleanupTracker:
             replace_retry(tmp, self.path)
             self._items = merged
             self._pending = []
+        return affected
 
-    def _apply(self, item_id: str, fn: Callable[[Optional[CleanupItem]], CleanupItem]) -> CleanupItem:
-        self._pending.append((item_id, fn))
-        self._rewrite()
-        return self._get(item_id)
+    def _apply(self, fn: Mutation) -> CleanupItem:
+        """Run exactly this one mutation; discard it if the write fails (no replay)."""
+        self._pending = [fn]
+        try:
+            affected = self._rewrite()
+        except BaseException:
+            self._pending = []
+            raise
+        assert affected is not None
+        return self._get(affected)
 
     def _emit(self, action: str, note: str) -> None:
         if self.on_event is not None:
@@ -129,7 +136,12 @@ class CleanupTracker:
             verify_required=verify_required,
             note=note,
         )
-        res = self._apply(item.id, lambda cur: item)
+
+        def fn(disk: Dict[str, CleanupItem]) -> str:
+            disk[item.id] = item
+            return item.id
+
+        res = self._apply(fn)
         self._emit("cleanup_registered", f"{res.id} {res.change_type} {res.description}")
         return res
 
@@ -147,27 +159,39 @@ class CleanupTracker:
 
     def restore(self, item_id: str, *, by: str = "", note: Optional[str] = None) -> CleanupItem:
         self._load()
-        it = self._get(item_id)
-        if it.status == CleanupStatus.WAIVED.value:
-            raise CleanupError(f"{item_id} was waived; cannot mark restored")
+        cid = self._get(item_id).id
 
-        def fn(cur: Optional[CleanupItem]) -> CleanupItem:
-            base = cur if cur is not None else it
-            return replace(base, status=CleanupStatus.RESTORED.value, restored_at=_now_iso(),
-                           restored_by=by, note=(note if note else base.note))
+        def fn(disk: Dict[str, CleanupItem]) -> str:
+            base = disk.get(cid)
+            if base is None:
+                raise CleanupError(f"no such cleanup item: {cid}")
+            # Re-check the waiver on the latest row: a waiver committed by another
+            # session wins, and restore must not override it.
+            if base.status == CleanupStatus.WAIVED.value:
+                raise CleanupError(f"{cid} was waived; cannot mark restored")
+            disk[cid] = replace(base, status=CleanupStatus.RESTORED.value, restored_at=_now_iso(),
+                                restored_by=by, note=(note if note else base.note))
+            return cid
 
-        res = self._apply(it.id, fn)
+        res = self._apply(fn)
         self._emit("cleanup_restored", f"{res.id} {res.description}")
         return res
 
     def verify(self, item_id: str, *, by: str = "") -> CleanupItem:
         self._load()
-        it = self._get(item_id)
-        if it.status != CleanupStatus.RESTORED.value:
-            raise CleanupError(f"{item_id} must be restored before it can be verified (status={it.status})")
-        res = self._apply(it.id, lambda cur: replace(
-            cur if cur is not None else it, status=CleanupStatus.VERIFIED.value,
-            verified_at=_now_iso(), verified_by=by))
+        cid = self._get(item_id).id
+
+        def fn(disk: Dict[str, CleanupItem]) -> str:
+            base = disk.get(cid)
+            if base is None:
+                raise CleanupError(f"no such cleanup item: {cid}")
+            if base.status != CleanupStatus.RESTORED.value:
+                raise CleanupError(f"{cid} must be restored before it can be verified (status={base.status})")
+            disk[cid] = replace(base, status=CleanupStatus.VERIFIED.value,
+                                verified_at=_now_iso(), verified_by=by)
+            return cid
+
+        res = self._apply(fn)
         self._emit("cleanup_verified", f"{res.id} {res.description}")
         return res
 
@@ -176,17 +200,32 @@ class CleanupTracker:
         if not reason:
             raise CleanupError("waiving a cleanup item requires a reason")
         self._load()
-        it = self._get(item_id)
-        res = self._apply(it.id, lambda cur: replace(
-            cur if cur is not None else it, status=CleanupStatus.WAIVED.value,
-            waived_reason=reason, waived_by=by))
+        cid = self._get(item_id).id
+
+        def fn(disk: Dict[str, CleanupItem]) -> str:
+            base = disk.get(cid)
+            if base is None:
+                raise CleanupError(f"no such cleanup item: {cid}")
+            disk[cid] = replace(base, status=CleanupStatus.WAIVED.value,
+                                waived_reason=reason, waived_by=by)
+            return cid
+
+        res = self._apply(fn)
         self._emit("cleanup_waived", f"{res.id} {res.description}: {reason}")
         return res
 
     def assign(self, item_id: str, assignee: str, *, by: str = "") -> CleanupItem:
         self._load()
-        it = self._get(item_id)
-        res = self._apply(it.id, lambda cur: replace(cur if cur is not None else it, assignee=assignee))
+        cid = self._get(item_id).id
+
+        def fn(disk: Dict[str, CleanupItem]) -> str:
+            base = disk.get(cid)
+            if base is None:
+                raise CleanupError(f"no such cleanup item: {cid}")
+            disk[cid] = replace(base, assignee=assignee)
+            return cid
+
+        res = self._apply(fn)
         self._emit("cleanup_assigned", f"{res.id} -> {assignee or 'unassigned'}")
         return res
 

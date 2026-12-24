@@ -10,6 +10,29 @@ Legend: ✅ done & verified · 🟡 partial · ⬜ pending · ⛔ out of scope.
 - Reproduced 4 confirmed bugs against 0.2.0: authz windows lost on round-trip;
   `strict` not enforced; missing ledger → INTACT; empty ledger → INTACT.
 
+## 0.7.6 — persistence & isolation milestone — ✅ complete & verified (local)
+Fifth independent suite (`tests/test_roxlib_persistence_075.py`, 7/8 failing on
+0.7.5) now green; all supplied suites unmodified. Fixes: (1) replacement isolation
+— identity validated before any side effect (evidence add guards before the blob
+copy and cleans up on rejection) and at commit; ordinary manifest saves refuse a
+stale handle (operator/closure/auth/metadata). (2) No replay — each store mutation
+is scoped to its own call and discarded on exception (a failed write + later add =
+one row, one ledger record). (3) Decisions under the lock — findings resolve
+insert-vs-merge by dedup key on current rows (two empty-start sessions → one row,
+exact count, persisted id; dedup=False preserved); cleanup restore/verify
+re-validate the latest row (restore respects a committed waiver). (4) Metadata —
+deep-copied baseline (nested in-place edits survive), missing-key ≠ explicit null,
+disjoint merge/deletion preserved. **Locking:** reverted the 0.7.5 PID/marker
+scheme, which caused a release/reacquire double-holder race that corrupted
+concurrent Linux writes (turned 0.7.5 CI red); restored the robust O_EXCL +
+mtime-staleness lock (fail-closed, crash-reclaim, never opens the lock file).
+Honest limits: advisory same-host lock, not ACID; cross-store ops not atomic
+(idempotent, re-run reconciles); same-field same-row is last-writer-wins (counters
+exact). Verified: 226 tests, line 92.6% / branch 86.7% / combined 90.81%,
+ruff/mypy/bandit clean, 48/48 independent green vs a fresh 0.7.6 wheel, duplicate
+test 10/10. Windows only locally. **Kept local — not pushed.** Note: 0.7.5 is on
+GitHub with RED CI (the lock regression); 0.7.6 fixes it.
+
 ## 0.7.5 — engagement-integrity milestone — ✅ complete & verified (local)
 Fourth independent suite (`tests/test_roxlib_integrity_074.py`, 6 cases, all
 failing on 0.7.4) now green, all supplied suites unmodified. Fixes: (1) identity

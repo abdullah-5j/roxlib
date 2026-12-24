@@ -3,6 +3,66 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.6] - 2026-12-25
+
+Persistence and isolation milestone driven by a fifth independent suite
+(`tests/test_roxlib_persistence_075.py`, 7 of 8 cases failing on 0.7.5; the
+disjoint-key metadata control already passed). No new features; all supplied
+suites pass unmodified.
+
+### Fixed
+- **Engagement isolation through replacement.** Identity is now validated *before
+  any side effect* and again at commit. `evidence.add` checks the bound handle
+  before copying a blob, and removes any partial blob if the commit is rejected,
+  so an old session can no longer drop a file into a replacement engagement. An
+  ordinary manifest `save()` (operator change, closure, authorization transition,
+  metadata edit) is refused when the on-disk engagement id no longer matches the
+  bound session, so a stale handle can't write into its replacement. Stores and
+  the ledger re-check identity inside the write lock.
+- **No replay of a failed write.** Each mutation is scoped to its own call and
+  discarded on any exception, so a pre-commit failure followed by an unrelated
+  successful add yields exactly one row and one ledger record (previously two rows
+  and one event). A failure *before* commit leaves no change; a failure *after*
+  persistence is, by definition, already durable.
+- **Decisions are made on current data inside the write lock.** For findings, the
+  insert-vs-merge choice is now made by deduplication key against the latest
+  on-disk rows under the lock, returning the actually-persisted id; two writers
+  that both start from an empty store converge to one row with an exact count, and
+  `dedup=False` still forces a distinct row. For cleanup, `restore`/`verify`
+  re-validate on the latest row, so a `restore` respects a waiver another session
+  already committed.
+- **JSON metadata preserved.** The per-session metadata baseline is now a deep
+  copy, so an in-place edit of a nested value (e.g. appending to a list) survives
+  `save()`; a missing key is distinguished from an explicit `null`; and disjoint
+  key additions/deletions across sessions still merge correctly.
+
+### Changed — locking
+- Reverted the 0.7.5 PID/release-marker lock scheme. It introduced a
+  release/reacquire race (a waiter could reclaim a lock the previous holder then
+  deleted) that let two processes enter the critical section at once and corrupt
+  concurrent writes on Linux — this is what turned 0.7.5 CI red. Restored the
+  robust lock: a `.lock` file created with `O_EXCL` (atomic acquire), removed on
+  release, reclaimed only after it has been untouched for `stale` seconds (crash
+  recovery). The acquire path never opens/reads the lock file — it only stats the
+  mtime — which keeps a waiter from ever blocking the holder's delete.
+
+### Scope, recovery, and honest limits
+- The lock is an **advisory, same-host** lock over roxlib's own writers; it is not
+  a distributed lock and makes **no database/ACID guarantee**. Cross-store
+  operations (`link_evidence` touches the finding and the evidence record under
+  separate locks) are not a single transaction; each side is idempotent, so
+  re-running after a crash between the two reconciles them. Two sessions setting
+  the *same field of the same row* is last-writer-wins (counters excepted — they
+  are incremented against current state and stay exact).
+
+### Verification
+226 tests pass. Coverage: line 92.6%, branch 86.7%, combined 90.81%.
+ruff/mypy/bandit clean. 48/48 independent + storage + process + integrity +
+persistence cases green against a freshly installed 0.7.6 wheel (parent imports
+from site-packages; workers run outside the checkout). The seeded four-worker
+duplicate test was repeated 10× — every run one row, 41 occurrences, 41 verified
+ledger records. Tested on Windows locally; Linux/macOS pending CI.
+
 ## [0.7.5] - 2026-12-25
 
 Integrity milestone driven by a fourth independent suite

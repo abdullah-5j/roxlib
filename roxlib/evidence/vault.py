@@ -21,6 +21,7 @@ plus an operator-supplied key.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import mimetypes
 import os
@@ -30,7 +31,7 @@ import uuid
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional
 
 from .._locking import file_lock, read_text_retry, replace_retry
 from ..exceptions import DependencyError, EvidenceError
@@ -76,7 +77,7 @@ class EvidenceVault:
     operator: str = ""
     guard: Optional[Callable[[], None]] = None
     _records: List[Evidence] = field(default_factory=list, repr=False)
-    _pending: List["Tuple[str, Callable[[Optional[Evidence]], Evidence]]"] = field(default_factory=list, repr=False)
+    _pending: List["Callable[[Dict[str, Evidence]], str]"] = field(default_factory=list, repr=False)
 
     def __post_init__(self) -> None:
         Path(self.root).mkdir(parents=True, exist_ok=True)
@@ -126,16 +127,17 @@ class EvidenceVault:
                 os.fsync(fh.fileno())
         self._records.append(ev)
 
-    def _rewrite(self) -> None:
-        """Apply queued mutations to the current on-disk index, under the lock, so
-        a concurrent ``add`` or link by another session is never lost and reverse
+    def _rewrite(self) -> Optional[str]:
+        """Apply the queued mutation(s) to the current on-disk index, under the
+        lock, so a concurrent add/link by another session is never lost and reverse
         links stay consistent; an optional guard rejects a stale handle first."""
+        affected: Optional[str] = None
         with file_lock(str(self._index)):
             if self.guard is not None:
                 self.guard()
             disk = {e.id: e for e in self._read_index()}
-            for eid, fn in self._pending:
-                disk[eid] = fn(disk.get(eid))
+            for fn in self._pending:
+                affected = fn(disk)
             merged = list(disk.values())
             tmp = self._index.with_suffix(".jsonl.tmp")
             with open(tmp, "w", encoding="utf-8") as fh:
@@ -146,11 +148,17 @@ class EvidenceVault:
             replace_retry(tmp, self._index)
             self._records = merged
             self._pending = []
+        return affected
 
-    def _apply(self, ev_id: str, fn: "Callable[[Optional[Evidence]], Evidence]") -> Evidence:
-        self._pending.append((ev_id, fn))
-        self._rewrite()
-        return self.get(ev_id)
+    def _apply(self, fn: "Callable[[Dict[str, Evidence]], str]") -> Evidence:
+        self._pending = [fn]
+        try:
+            affected = self._rewrite()
+        except BaseException:
+            self._pending = []
+            raise
+        assert affected is not None
+        return self.get(affected)
 
     # -- adding -----------------------------------------------------------
     def add(
@@ -176,6 +184,11 @@ class EvidenceVault:
             raise EvidenceError(
                 f"unknown classification {classification!r}; expected one of {CLASSIFICATIONS}"
             )
+        # Validate the engagement handle BEFORE any side effect, so a stale handle
+        # (e.g. after the engagement was replaced) never copies a blob into the new
+        # engagement. Re-validated again under the lock at commit.
+        if self.guard is not None:
+            self.guard()
 
         digest = sha256_file(src)
         size = src.stat().st_size
@@ -227,7 +240,14 @@ class EvidenceVault:
             retain_until=retain_until(retain_days) if retain_days else None,
             note=note,
         )
-        self._append(ev)
+        try:
+            self._append(ev)
+        except BaseException:
+            # A rejected/failed commit must leave no orphan blob behind.
+            if duplicate_of is None:
+                with contextlib.suppress(OSError):
+                    shutil.rmtree(Path(self.root) / "blobs" / ev_id, ignore_errors=True)
+            raise
         return ev
 
     # -- querying ---------------------------------------------------------
@@ -288,15 +308,17 @@ class EvidenceVault:
     # -- relationships ----------------------------------------------------
     def relate_finding(self, evidence_id: str, finding_id: str) -> Evidence:
         self._load()
-        ev = self.get(evidence_id)
+        eid = self.get(evidence_id).id
 
-        def fn(cur: Optional[Evidence]) -> Evidence:
-            base = cur if cur is not None else ev
-            if finding_id in base.finding_ids:
-                return base
-            return replace(base, finding_ids=base.finding_ids + [finding_id])
+        def fn(disk: Dict[str, Evidence]) -> str:
+            base = disk.get(eid)
+            if base is None:
+                raise EvidenceError(f"no such evidence: {eid}")
+            if finding_id not in base.finding_ids:
+                disk[eid] = replace(base, finding_ids=base.finding_ids + [finding_id])
+            return eid
 
-        return self._apply(ev.id, fn)
+        return self._apply(fn)
 
     # -- export -----------------------------------------------------------
     def export_file(self, evidence_id: str, dest: str, *, redact: bool = False, key: Any = None) -> str:

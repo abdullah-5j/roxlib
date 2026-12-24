@@ -5,12 +5,14 @@ Storage::
 
     <workdir>/findings.jsonl    one JSON record per finding
 
-Every mutation is expressed as a function that is applied to the *current
-on-disk* row inside a single locked critical section (read → apply → persist),
-so concurrent sessions preserve each other's unrelated fields and counter
-increments are applied exactly once. An optional ``guard`` is checked inside the
-lock to reject a stale engagement handle before any write; an optional
-``on_event`` mirrors each change to the hash-chained ledger.
+Each mutation is a function of the *current on-disk rows*, run inside one locked
+critical section (read → decide → apply → persist). Deciding insert-vs-merge, and
+reading a counter to increment, both happen on the latest state under the lock, so
+concurrent sessions converge correctly and increments are exact. A mutation is
+scoped to its own call and discarded on any exception, so a failed write is never
+replayed by a later one. An optional ``guard`` rejects a stale engagement handle
+inside the lock before any write; an optional ``on_event`` mirrors each change to
+the hash-chained ledger.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ import os
 import uuid
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional
 
 from .._locking import file_lock, read_text_retry, replace_retry
 from ..exceptions import FindingError
@@ -37,8 +39,9 @@ from .models import (
 
 _STATUS_VALUES = tuple(s.value for s in FindingStatus)
 
-# A pending mutation: (row_id, fn) where fn(current_row_or_None) -> new_row.
-Mutation = Tuple[str, Callable[[Optional[Finding]], Finding]]
+# A pending mutation: given the current {id: row} map, mutate it in place and
+# return the id of the row it created or changed.
+Mutation = Callable[[Dict[str, Finding]], str]
 
 
 @dataclass
@@ -75,20 +78,15 @@ class FindingStore:
     def _load(self) -> None:
         self._items = self._read_file()
 
-    def _rewrite(self) -> None:
-        """Apply queued mutations to the current on-disk rows, under the lock.
-
-        Read-validate-modify-persist happens in one locked critical section on
-        the latest disk state, so a mutation changes only its own row and only
-        the fields its function sets — it never rolls back a concurrent edit to
-        another row or another field, and counter increments are exact.
-        """
+    def _rewrite(self) -> Optional[str]:
+        """Apply the queued mutation(s) to current on-disk rows, under the lock."""
+        affected: Optional[str] = None
         with file_lock(self.path):
             if self.guard is not None:
-                self.guard()  # reject a stale engagement handle before writing
+                self.guard()  # reject a stale engagement handle before any write
             disk = {it.id: it for it in self._read_file()}
-            for rid, fn in self._pending:
-                disk[rid] = fn(disk.get(rid))
+            for fn in self._pending:
+                affected = fn(disk)
             merged = list(disk.values())
             tmp = Path(self.path).with_suffix(".jsonl.tmp")
             with open(tmp, "w", encoding="utf-8") as fh:
@@ -99,11 +97,18 @@ class FindingStore:
             replace_retry(tmp, self.path)
             self._items = merged
             self._pending = []
+        return affected
 
-    def _apply(self, row_id: str, fn: Callable[[Optional[Finding]], Finding]) -> Finding:
-        self._pending.append((row_id, fn))
-        self._rewrite()
-        return self.get(row_id)
+    def _apply(self, fn: Mutation) -> Finding:
+        """Run exactly this one mutation; discard it if the write fails (no replay)."""
+        self._pending = [fn]
+        try:
+            affected = self._rewrite()
+        except BaseException:
+            self._pending = []
+            raise
+        assert affected is not None
+        return self.get(affected)
 
     def _emit(self, action: str, note: str) -> None:
         if self.on_event is not None:
@@ -126,8 +131,9 @@ class FindingStore:
         note: Optional[str] = None,
         dedup: bool = True,
     ) -> Finding:
-        """Add a finding. By default, an identical issue (same normalised title +
-        affected asset) is merged into the existing one rather than duplicated."""
+        """Add a finding. With ``dedup`` (default), an identical issue (same
+        normalised title + affected asset) is merged into the existing one; the
+        insert-vs-merge decision is made on current data inside the write lock."""
         if not title:
             raise FindingError("a finding needs a title")
         if severity not in SEVERITIES:
@@ -135,36 +141,36 @@ class FindingStore:
         if status not in _STATUS_VALUES:
             raise FindingError(f"unknown status {status!r}; expected one of {_STATUS_VALUES}")
 
-        self._load()
         key = dedup_key(title, affected)
-        if dedup:
-            match = next((f for f in self._items if f.dedup_key == key), None)
-            if match is not None:
-                new_eids = list(evidence_ids or [])
-
-                def merge_dup(cur: Optional[Finding]) -> Finding:
-                    base = cur if cur is not None else match
-                    eids = list(base.evidence_ids)
-                    for eid in new_eids:
-                        if eid not in eids:
-                            eids.append(eid)
-                    return replace(base, occurrences=base.occurrences + 1,
-                                   evidence_ids=eids, updated_at=_now_iso())
-
-                res = self._apply(match.id, merge_dup)
-                self._emit("finding_duplicate_merged", f"{res.id} {res.title} (x{res.occurrences})")
-                return res
-
         now = _now_iso()
-        f = Finding(
+        new = Finding(
             id=uuid.uuid4().hex, engagement_id=self.engagement_id, title=title,
             created_at=now, updated_at=now, severity=severity, status=status,
             affected=affected, description=description, recommendation=recommendation,
             cvss=cvss, cwe=cwe, evidence_ids=list(evidence_ids or []),
             tags=list(tags or []), dedup_key=key, note=note,
         )
-        res = self._apply(f.id, lambda cur: f)
-        self._emit("finding_added", f"{res.id} {res.severity} {res.title}")
+        new_eids = list(evidence_ids or [])
+
+        def fn(disk: Dict[str, Finding]) -> str:
+            if dedup:
+                match = next((r for r in disk.values() if r.dedup_key == key), None)
+                if match is not None:
+                    eids = list(match.evidence_ids)
+                    for eid in new_eids:
+                        if eid not in eids:
+                            eids.append(eid)
+                    disk[match.id] = replace(match, occurrences=match.occurrences + 1,
+                                             evidence_ids=eids, updated_at=_now_iso())
+                    return match.id
+            disk[new.id] = new
+            return new.id
+
+        res = self._apply(fn)
+        if res.id == new.id:
+            self._emit("finding_added", f"{res.id} {res.severity} {res.title}")
+        else:
+            self._emit("finding_duplicate_merged", f"{res.id} {res.title} (x{res.occurrences})")
         return res
 
     # -- queries ----------------------------------------------------------
@@ -191,36 +197,56 @@ class FindingStore:
     def __len__(self) -> int:
         return len(self._items)
 
-    # -- transitions (each applied to the current on-disk row) ------------
+    # -- transitions (each decided on the current on-disk row) ------------
+    def _resolve_id(self, finding_id: str) -> str:
+        return self.get(finding_id).id  # resolve a prefix to a full id before locking
+
     def set_status(self, finding_id: str, status: str, *, by: str = "") -> Finding:
         if status not in _STATUS_VALUES:
             raise FindingError(f"unknown status {status!r}; expected one of {_STATUS_VALUES}")
         self._load()
-        f = self.get(finding_id)
-        res = self._apply(f.id, lambda cur: replace(cur if cur is not None else f,
-                                                     status=status, updated_at=_now_iso()))
+        fid = self._resolve_id(finding_id)
+
+        def fn(disk: Dict[str, Finding]) -> str:
+            base = disk.get(fid)
+            if base is None:
+                raise FindingError(f"no such finding: {fid}")
+            disk[fid] = replace(base, status=status, updated_at=_now_iso())
+            return fid
+
+        res = self._apply(fn)
         self._emit("finding_status_changed", f"{res.id} -> {status}{f' by {by}' if by else ''}")
         return res
 
     def assign(self, finding_id: str, assignee: str, *, by: str = "") -> Finding:
         self._load()
-        f = self.get(finding_id)
-        res = self._apply(f.id, lambda cur: replace(cur if cur is not None else f,
-                                                     assignee=assignee, updated_at=_now_iso()))
+        fid = self._resolve_id(finding_id)
+
+        def fn(disk: Dict[str, Finding]) -> str:
+            base = disk.get(fid)
+            if base is None:
+                raise FindingError(f"no such finding: {fid}")
+            disk[fid] = replace(base, assignee=assignee, updated_at=_now_iso())
+            return fid
+
+        res = self._apply(fn)
         self._emit("finding_assigned", f"{res.id} -> {assignee or 'unassigned'}")
         return res
 
     def link_evidence(self, finding_id: str, evidence_id: str) -> Finding:
         self._load()
-        f = self.get(finding_id)
+        fid = self._resolve_id(finding_id)
 
-        def fn(cur: Optional[Finding]) -> Finding:
-            base = cur if cur is not None else f
-            if evidence_id in base.evidence_ids:
-                return base
-            return replace(base, evidence_ids=base.evidence_ids + [evidence_id], updated_at=_now_iso())
+        def fn(disk: Dict[str, Finding]) -> str:
+            base = disk.get(fid)
+            if base is None:
+                raise FindingError(f"no such finding: {fid}")
+            if evidence_id not in base.evidence_ids:
+                disk[fid] = replace(base, evidence_ids=base.evidence_ids + [evidence_id],
+                                    updated_at=_now_iso())
+            return fid
 
-        res = self._apply(f.id, fn)
+        res = self._apply(fn)
         self._emit("finding_evidence_linked", f"{res.id} <- {evidence_id}")
         return res
 
@@ -228,19 +254,22 @@ class FindingStore:
         if outcome not in RETEST_OUTCOMES:
             raise FindingError(f"unknown retest outcome {outcome!r}; expected one of {RETEST_OUTCOMES}")
         self._load()
-        f = self.get(finding_id)
+        fid = self._resolve_id(finding_id)
         rr = RetestResult(at=_now_iso(), outcome=outcome, by=by, note=note)
 
-        def fn(cur: Optional[Finding]) -> Finding:
-            base = cur if cur is not None else f
+        def fn(disk: Dict[str, Finding]) -> str:
+            base = disk.get(fid)
+            if base is None:
+                raise FindingError(f"no such finding: {fid}")
             status = base.status
             if outcome == "remediated":
                 status = FindingStatus.REMEDIATED.value
             elif outcome == "still_vulnerable":
                 status = FindingStatus.CONFIRMED.value
-            return replace(base, retests=base.retests + [rr], status=status, updated_at=_now_iso())
+            disk[fid] = replace(base, retests=base.retests + [rr], status=status, updated_at=_now_iso())
+            return fid
 
-        res = self._apply(f.id, fn)
+        res = self._apply(fn)
         self._emit("finding_retested", f"{res.id} {outcome}")
         return res
 
