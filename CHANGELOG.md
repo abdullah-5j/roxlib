@@ -3,6 +3,46 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.3] - 2026-12-25
+
+Concurrency and deserialization hardening, driven by a second independent suite
+(`tests/test_roxlib_release_073.py`, 7 cases failing on 0.7.2). No new features.
+
+### Storage: reliable writer coordination (file locking)
+Evaluated SQLite versus file locking. **Chose a stdlib advisory file lock**
+(`roxlib/_locking.py`) over SQLite: it adds no dependency, keeps the inspectable
+append-only JSONL formats and the hash-chained, tamper-evident ledger intact, and
+is consistent with the lock the ledger already uses. SQLite would have forced a
+migration of every on-disk format (including the hash chain) for no behaviour the
+lock does not already provide here. Findings and cleanup now persist through a
+**lock-guarded, merge-on-write** `_rewrite`: a writer takes the lock, re-reads the
+file, unions its records with what is on disk (in-memory winning for a shared id),
+and writes — so no write proceeds without the lock and a writer working from a
+stale snapshot cannot drop another session's records.
+
+### Fixed
+- **Concurrent finding/cleanup record loss.** Two sessions whose writes interleave
+  at the `_rewrite` boundary now both survive (union by id), instead of the later
+  writer clobbering the earlier one.
+- **Emergency stop preserved across every save path.** An ordinary `save()` (e.g.
+  `set_operator()` or `close()` from a stale session) now reconciles authorization
+  from disk before writing, so it can no longer roll back an emergency stop set by
+  another session. `emergency_stop()` / `resume()` / `create()` still write
+  authoritatively.
+- **Strict validation on deserialization.** `Authorization.from_dict` now enforces
+  strict rules on reload: a strict policy with an empty asset list, or an invalid
+  `starts_at` / `expires_at` timestamp, raises `AuthorizationError` instead of
+  loading a silently-more-permissive policy (a dropped expiry no longer slips
+  through).
+- **Engagement isolation for unmanaged directories.** `create()` refuses a
+  directory that already holds engagement data (ledger, evidence, findings or
+  cleanup) even when the manifest is missing or renamed, so a new engagement can
+  never inherit another's records.
+
+### Verification
+203 tests pass (incl. 18 + 7 independent); ~91% coverage; ruff/mypy/bandit clean;
+25/25 independent cases green against a freshly installed 0.7.3 wheel.
+
 ## [0.7.2] - 2026-12-25
 
 Reliability milestone driven by an independent 18-case acceptance suite

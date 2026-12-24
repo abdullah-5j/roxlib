@@ -329,11 +329,20 @@ class Authorization:
             raise AuthorizationError(
                 f"authorization manifest schema v{version} is newer than supported (v{SCHEMA_VERSION}); upgrade roxlib"
             )
+        # Detect invalid timestamps rather than silently dropping them (a dropped
+        # expiry would make a policy *more* permissive).
+        issues: List[str] = []
+        starts_raw, expires_raw = d.get("starts_at"), d.get("expires_at")
+        starts_at, expires_at = _parse_dt(starts_raw), _parse_dt(expires_raw)
+        if starts_raw is not None and starts_at is None:
+            issues.append(f"invalid starts_at timestamp: {starts_raw!r}")
+        if expires_raw is not None and expires_at is None:
+            issues.append(f"invalid expires_at timestamp: {expires_raw!r}")
         auth = cls(
             assets=Scope.from_entries(d.get("assets") or []),
             exclusions=Scope.from_entries(d.get("exclusions") or []),
-            starts_at=_parse_dt(d.get("starts_at")),
-            expires_at=_parse_dt(d.get("expires_at")),
+            starts_at=starts_at,
+            expires_at=expires_at,
             authorization_ref=d.get("authorization_ref"),
             strict=bool(d.get("strict", False)),
         )
@@ -350,6 +359,8 @@ class Authorization:
         for h in d.get("history", []):
             if isinstance(h, dict):
                 auth.history.append(ScopeChange(ts=h.get("ts", ""), actor=h.get("actor", ""), action=h.get("action", ""), detail=h.get("detail", "")))
+        # Enforce strict validation on reload, not only at create() time.
+        auth._validate(issues)
         return auth
 
 

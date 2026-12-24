@@ -91,32 +91,29 @@ class Engagement:
         wd = workdir or f"./{_slug(name)}"
         wdp = Path(wd)
         manifest = wdp / "engagement.json"
+        # Never let a new engagement adopt another engagement's recorded data (its
+        # ledger, evidence, findings or cleanup) — that would cross client
+        # boundaries. This holds even when the manifest is absent (an unmanaged or
+        # tampered directory): refuse rather than silently inherit or delete it.
+        residue = [p.name for p in (wdp / "operations.jsonl", wdp / "findings.jsonl",
+                                    wdp / "cleanup.jsonl", wdp / "evidence" / "index.jsonl")
+                   if p.is_file() and p.stat().st_size > 0]
+        if residue:
+            raise EngagementError(
+                f"directory already contains engagement data at {wd} "
+                f"({', '.join(sorted(residue))}); use a clean directory"
+            )
         if manifest.exists() and not overwrite:
             raise EngagementError(
                 f"an engagement already exists at {wd}; load() it, or pass overwrite=True to replace it"
             )
-        if manifest.exists() and overwrite:
-            # Never let a replacement engagement inherit another engagement's data
-            # (its ledger, evidence, findings or cleanup) — that would cross client
-            # boundaries. Refuse rather than silently adopt or silently delete it.
-            def _has_data(p: Path) -> bool:
-                if p.is_dir():
-                    return any(p.iterdir())
-                return p.is_file() and p.stat().st_size > 0
-            residue = [p.name for p in (wdp / "operations.jsonl", wdp / "findings.jsonl",
-                                        wdp / "cleanup.jsonl", wdp / "evidence") if _has_data(p)]
-            if residue:
-                raise EngagementError(
-                    f"refusing to overwrite an engagement with recorded data at {wd} "
-                    f"({', '.join(sorted(residue))}); use a clean directory"
-                )
         auth = Authorization.create(
             assets=scope, exclusions=exclusions, starts=starts, expires=expires,
             windows=windows, authorization_ref=authorization, strict=strict,
         )
         eng = cls(name=name, client=client, operator=operator, authorization=auth, workdir=wd)
         Path(wd).mkdir(parents=True, exist_ok=True)
-        eng.save()
+        eng._write_manifest()  # authoritative: this session defines the new authorization
         return eng
 
     @property
@@ -333,14 +330,14 @@ class Engagement:
     def emergency_stop(self, *, reason: str = "") -> "Engagement":
         self._sync_authorization_from_disk()
         self.authorization.emergency_stop(reason=reason, actor=self.operator or "operator")
-        self.save()
+        self._write_manifest()  # authoritative: deliberately setting the stop
         self.ledger.record_event(action="emergency_stop", note=reason, actor=self.operator)
         return self
 
     def resume(self) -> "Engagement":
         self._sync_authorization_from_disk()
         self.authorization.resume(actor=self.operator or "operator")
-        self.save()
+        self._write_manifest()  # authoritative: deliberately clearing the stop
         self.ledger.record_event(action="resume", actor=self.operator)
         return self
 
@@ -383,11 +380,34 @@ class Engagement:
             "metadata": dict(self.metadata),
         }
 
-    def save(self) -> None:
+    def _write_manifest(self) -> None:
+        """Atomically write the manifest exactly as the in-memory state has it.
+
+        Authoritative: used where this session owns the change it is persisting
+        (creation, and the authorization transitions emergency_stop / resume)."""
         Path(self.workdir).mkdir(parents=True, exist_ok=True)
         tmp = self._manifest_path().with_name("engagement.json.tmp")
         tmp.write_text(json.dumps(self.to_dict(), indent=2, default=str), encoding="utf-8")
         os.replace(tmp, self._manifest_path())  # atomic swap
+
+    def save(self) -> None:
+        """Persist the manifest without clobbering a newer on-disk authorization.
+
+        An ordinary save (e.g. changing the operator or closing) must never roll
+        back an emergency stop — or any other authorization change — made by
+        another session after this one was loaded. So we adopt the authorization
+        currently on disk before writing; deliberate authorization changes go
+        through emergency_stop() / resume(), which write authoritatively.
+        """
+        mp = self._manifest_path()
+        if mp.exists():
+            try:
+                d = json.loads(mp.read_text(encoding="utf-8"))
+                if isinstance(d, dict) and "authorization" in d:
+                    self.authorization = Authorization.from_dict(d["authorization"])
+            except (OSError, ValueError, AuthorizationError):
+                pass  # disk unusable: fall through and write our own state (recovery)
+        self._write_manifest()
 
     @classmethod
     def load(cls, workdir: str) -> "Engagement":

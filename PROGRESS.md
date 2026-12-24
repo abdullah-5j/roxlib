@@ -10,6 +10,20 @@ Legend: ✅ done & verified · 🟡 partial · ⬜ pending · ⛔ out of scope.
 - Reproduced 4 confirmed bugs against 0.2.0: authz windows lost on round-trip;
   `strict` not enforced; missing ledger → INTACT; empty ledger → INTACT.
 
+## 0.7.3 — concurrency & deserialization hardening — ✅ complete & verified
+A second independent suite (`tests/test_roxlib_release_073.py`, 7 cases, all
+failing on 0.7.2) is now green. Fixes: transactional lock-guarded merge-on-write
+for findings/cleanup (`roxlib/_locking.py`); emergency-stop preserved across every
+save path (ordinary `save()` reconciles auth from disk; `emergency_stop`/`resume`/
+`create` write authoritatively); strict validation enforced in
+`Authorization.from_dict` (empty strict scope / invalid timestamps raise);
+engagement isolation refuses a directory with existing data even when the manifest
+is missing. **Storage decision:** chose a stdlib advisory file lock over SQLite —
+no new dependency, keeps the inspectable JSONL + tamper-evident hash chain, matches
+the ledger's existing lock. Verified: 203 tests pass (incl. 18+7 independent), ~91%
+coverage, ruff/mypy/bandit clean, 25/25 independent green vs a fresh 0.7.3 wheel.
+No remaining failures.
+
 ## 0.7.2 — independent acceptance suite — ✅ complete & verified
 An external review supplied `tests/test_roxlib_release.py` (18 cases, 14 failing
 on 0.7.1). All 14 were real bugs and are fixed (see CHANGELOG 0.7.2): overnight

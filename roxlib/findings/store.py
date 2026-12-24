@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from .._locking import file_lock
 from ..exceptions import FindingError
 from .models import (
     RETEST_OUTCOMES,
@@ -47,28 +48,42 @@ class FindingStore:
         self._load()
 
     # -- persistence ------------------------------------------------------
-    def _load(self) -> None:
-        self._items = []
+    def _read_file(self) -> List[Finding]:
         p = Path(self.path)
         if not p.is_file():
-            return
+            return []
+        out: List[Finding] = []
         for line in p.read_text(encoding="utf-8").splitlines():
             line = line.strip()
             if not line:
                 continue
             try:
-                self._items.append(Finding.from_dict(json.loads(line)))
+                out.append(Finding.from_dict(json.loads(line)))
             except (json.JSONDecodeError, KeyError) as exc:
                 raise FindingError(f"corrupt findings log: {exc}") from exc
+        return out
+
+    def _load(self) -> None:
+        self._items = self._read_file()
 
     def _rewrite(self) -> None:
-        tmp = Path(self.path).with_suffix(".jsonl.tmp")
-        with open(tmp, "w", encoding="utf-8") as fh:
-            for it in self._items:
-                fh.write(json.dumps(it.to_dict(), ensure_ascii=False) + "\n")
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, self.path)
+        """Persist under a file lock, merging any records another session wrote.
+
+        The lock serializes concurrent writers; the merge (union by id, in-memory
+        winning for a shared id) guarantees that even a writer working from a
+        stale snapshot cannot drop records another session has already persisted.
+        """
+        with file_lock(self.path):
+            mem_ids = {it.id for it in self._items}
+            merged = list(self._items) + [it for it in self._read_file() if it.id not in mem_ids]
+            self._items = merged
+            tmp = Path(self.path).with_suffix(".jsonl.tmp")
+            with open(tmp, "w", encoding="utf-8") as fh:
+                for it in merged:
+                    fh.write(json.dumps(it.to_dict(), ensure_ascii=False) + "\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, self.path)
 
     def _emit(self, action: str, note: str) -> None:
         if self.on_event is not None:
