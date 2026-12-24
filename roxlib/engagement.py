@@ -70,6 +70,8 @@ class Engagement:
     # session changed (merging with concurrent key changes) — an in-place edit to
     # engagement.metadata followed by save() survives, like the 0.7.3 behaviour.
     _metadata_baseline: Dict[str, Any] = field(default_factory=dict, repr=False)
+    _closing: Optional[tuple] = field(default=None, repr=False)   # (force, reason) during close()
+    _closing_blocked: bool = field(default=False, repr=False)      # set by the locked recheck
 
     def __post_init__(self) -> None:
         self._metadata_baseline = copy.deepcopy(self.metadata)
@@ -314,23 +316,29 @@ class Engagement:
         explicit ``reason`` closes despite outstanding items and records that the
         residual exposure was accepted.
         """
-        self.cleanup.reload()  # re-read disk so a stale session can't close over newer pending work
-        blockers = self.cleanup.outstanding()
-        if blockers and not force:
-            ids = ", ".join(b.id[:8] for b in blockers)
-            raise EngagementError(
-                f"cannot close: {len(blockers)} mandatory cleanup item(s) outstanding ({ids}). "
-                f"Restore/verify them, waive them, or close(force=True, reason=...)."
-            )
-        if blockers and force and not reason:
-            raise EngagementError("closing with outstanding cleanup requires an explicit reason")
+        # The final read of mandatory cleanup, the force/override check, and the
+        # persisted closure are one coordinated operation under the engagement lock
+        # (performed inside _write_manifest_locked via self._closing): a mandatory
+        # item registered by another session before the closure commits blocks the
+        # close, and a rejected close leaves in-memory and on-disk state unchanged
+        # and emits no close event.
+        prev_closed = self.closed_at
         self.closed_at = _now_iso()
         self._dirty_fields = {"closed_at"}
-        self.save()
-        if blockers:
+        self._closing = (force, reason)
+        self._closing_blocked = False
+        try:
+            self._write_manifest()  # re-checks cleanup under the lock; raises if blocked
+            forced = bool(self._closing_blocked)
+        except BaseException:
+            self.closed_at = prev_closed
+            raise
+        finally:
+            self._closing = None
+        if forced:
             self.ledger.record_event(
                 action="engagement_closed_with_exceptions",
-                note=f"{len(blockers)} outstanding: {reason}",
+                note=f"forced close with outstanding cleanup: {reason}",
             )
         else:
             self.ledger.record_event(action="engagement_closed", note=reason or "all cleanup resolved")
@@ -485,6 +493,22 @@ class Engagement:
                 Authorization.from_dict(base["authorization"])
             except (KeyError, TypeError, AuthorizationError) as exc:
                 raise EngagementError(f"refusing update: manifest has no valid authorization ({exc})") from None
+            if self._closing is not None:
+                # Final mandatory-cleanup check, coordinated with the closure write
+                # under this same lock (a concurrent registration before commit
+                # blocks the close). No second lock is acquired: reload only reads.
+                force, reason = self._closing
+                self.cleanup.reload()
+                blockers = self.cleanup.outstanding()
+                if blockers and not force:
+                    ids = ", ".join(b.id[:8] for b in blockers)
+                    raise EngagementError(
+                        f"cannot close: {len(blockers)} mandatory cleanup item(s) outstanding ({ids}). "
+                        f"Restore/verify them, waive them, or close(force=True, reason=...)."
+                    )
+                if blockers and force and not reason:
+                    raise EngagementError("closing with outstanding cleanup requires an explicit reason")
+                self._closing_blocked = bool(blockers)
             doc = dict(base)
             for k in self._dirty_fields:
                 doc[k] = full[k]

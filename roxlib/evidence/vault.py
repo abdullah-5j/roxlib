@@ -121,15 +121,11 @@ class EvidenceVault:
     def _load(self) -> None:
         self._records = self._read_index()
 
-    def _append(self, ev: Evidence) -> None:
-        with file_lock(self._lock()):
-            if self.guard is not None:
-                self.guard()  # reject a stale engagement handle before writing a blob record
-            with open(self._index, "a", encoding="utf-8") as fh:
-                fh.write(json.dumps(ev.to_dict(), ensure_ascii=False) + "\n")
-                fh.flush()
-                os.fsync(fh.fileno())
-        self._records.append(ev)
+    def _insert(self, ev: Evidence) -> "Callable[[Dict[str, Evidence]], str]":
+        def fn(disk: Dict[str, Evidence]) -> str:
+            disk[ev.id] = ev
+            return ev.id
+        return fn
 
     def _rewrite(self) -> Optional[str]:
         """Apply the queued mutation(s) to the current on-disk index, under the
@@ -194,29 +190,30 @@ class EvidenceVault:
         if self.guard is not None:
             self.guard()
 
-        digest = sha256_file(src)
-        size = src.stat().st_size
+        # Probe digest (also the dedup key). The authoritative digest/size below
+        # are derived from the bytes actually stored, so a source that changes
+        # between hashing and storage cannot desynchronise them.
+        probe = sha256_file(src)
 
         self._load()  # reconcile with disk (another session may have added evidence)
         # Deduplicate only when the storage policy matches: an explicit request to
         # encrypt must not be silently satisfied by an existing plaintext blob.
-        existing = None if encrypt else next((r for r in self._records if r.sha256 == digest), None)
+        existing = None if encrypt else next((r for r in self._records if r.sha256 == probe), None)
         ev_id = uuid.uuid4().hex
 
         if existing is not None:
-            # Identical content already stored: record the metadata but share the
-            # blob. Nothing new is created, so there is nothing of ours to clean up.
-            stored_path, encrypted = existing.stored_path, existing.encrypted
-            duplicate_of: Optional[str] = existing.id
-            ev = self._build_record(ev_id, src, stored_path, size, digest, description,
-                                    operator, content_type, classification, tags, finding_ids,
-                                    duplicate_of, encrypted, retain_days, note)
-            self._append(ev)
-            return ev
+            # Identical content already stored: share the blob, create no private
+            # files. The record's digest/size come from the shared committed blob.
+            ev = self._build_record(ev_id, src, existing.stored_path, existing.size,
+                                    existing.sha256, description, operator, content_type,
+                                    classification, tags, finding_ids, existing.id,
+                                    existing.encrypted, retain_days, note)
+            return self._apply(self._insert(ev))
 
-        # This attempt owns exactly the files under blobs/<ev_id>. Any failure
-        # during copy, encryption, record construction or commit must remove only
-        # those — never a shared or already-committed blob.
+        # This attempt owns exactly blobs/<ev_id>. Any failure before the index is
+        # committed (copy, encryption, record build, or the atomic index write)
+        # must remove only those files — never a shared or already-committed blob.
+        # The commit point is the atomic index replace inside _apply/_rewrite.
         owned_dir = Path(self.root) / "blobs" / ev_id
         try:
             safe = _safe_name(src.name)
@@ -224,25 +221,25 @@ class EvidenceVault:
             owned_dir.mkdir(parents=True, exist_ok=True)
             if encrypt:
                 fernet = _load_fernet(key)
-                token = fernet.encrypt(src.read_bytes())
+                data = src.read_bytes()  # a single stable snapshot of the source
                 rel = rel_dir / (safe + ".enc")
-                (Path(self.root) / rel).write_bytes(token)
-                encrypted = True
+                (Path(self.root) / rel).write_bytes(fernet.encrypt(data))
+                digest, size, encrypted = sha256_bytes(data), len(data), True
             else:
                 rel = rel_dir / safe
-                with open(src, "rb") as rfh, open(Path(self.root) / rel, "wb") as wfh:
+                dst = Path(self.root) / rel
+                with open(src, "rb") as rfh, open(dst, "wb") as wfh:
                     shutil.copyfileobj(rfh, wfh, length=1024 * 1024)
-                encrypted = False
+                digest, size, encrypted = sha256_file(dst), dst.stat().st_size, False
             stored_path = str(rel).replace(os.sep, "/")
             ev = self._build_record(ev_id, src, stored_path, size, digest, description,
                                     operator, content_type, classification, tags, finding_ids,
                                     None, encrypted, retain_days, note)
-            self._append(ev)
+            return self._apply(self._insert(ev))
         except BaseException:
             with contextlib.suppress(OSError):
                 shutil.rmtree(owned_dir, ignore_errors=True)
             raise
-        return ev
 
     def _build_record(self, ev_id, src, stored_path, size, digest, description, operator,
                       content_type, classification, tags, finding_ids, duplicate_of,
