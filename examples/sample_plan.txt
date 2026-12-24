@@ -1,0 +1,7 @@
+T1003.001
+reg save hklm\sam out.hiv
+schtasks /create /tn x /tr calc
+powershell -enc ZQ==
+wevtutil cl Security
+ipconfig /all
+net view

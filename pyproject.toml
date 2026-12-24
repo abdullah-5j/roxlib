@@ -1,0 +1,94 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "veroxlib"
+dynamic = ["version"]
+description = "Pre-execution detection forecasting for red teams: model the telemetry a planned action emits, predict which detections fire, score detectability, and suggest quieter alternatives."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [
+    # TODO: put your own name/email here before publishing.
+    { name = "Verox" },
+]
+keywords = ["security", "red-team", "opsec", "detection", "mitre-attack", "sigma", "purple-team"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Topic :: Security",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+dependencies = []
+
+[project.optional-dependencies]
+sigma = ["pyyaml>=6,<7"]
+attack = ["mitreattack-python>=3,<7"]
+dev = [
+    "pytest>=8,<10",
+    "pytest-cov>=5,<8",
+    "ruff>=0.6,<1",
+    "mypy>=1.11,<3",
+    "pyyaml>=6,<7",
+    "types-PyYAML>=6,<7",
+    "hypothesis>=6.100,<7",
+]
+
+[project.scripts]
+verox = "veroxlib.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/abdullah-5j/veroxlib"
+Repository = "https://github.com/abdullah-5j/veroxlib"
+Changelog = "https://github.com/abdullah-5j/veroxlib/blob/main/CHANGELOG.md"
+
+[tool.setuptools.dynamic]
+version = { attr = "veroxlib.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["veroxlib*"]
+exclude = ["tests*"]
+
+[tool.setuptools.package-data]
+veroxlib = ["py.typed", "knowledge/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+target-version = "py39"
+line-length = 100
+src = ["veroxlib", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["veroxlib"]
+
+[tool.mypy]
+python_version = "3.11"
+files = ["veroxlib"]
+warn_unused_configs = true
+no_implicit_optional = true
+check_untyped_defs = true
+ignore_missing_imports = true
+
+[tool.coverage.run]
+branch = true
+source = ["veroxlib"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+fail_under = 80
