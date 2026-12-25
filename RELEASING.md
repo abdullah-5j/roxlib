@@ -57,6 +57,12 @@ This is the single source of truth; the steps below are exactly how 0.7.9 shippe
   burns that filename. The project name stays registered to the project and is not
   auto-released, but this is **not an absolute permanent claim**: PyPI can reclaim
   or transfer an inactive/abandoned name under its PEP 541 name-retention policy.
+- **Filename reuse vs. multiple files per release:** "never reusable" applies to a
+  specific filename, not to the release. One release normally uploads **several
+  distinct files** — an sdist (`roxlib-X.Y.Z.tar.gz`) plus one or more wheels
+  (`roxlib-X.Y.Z-py3-none-any.whl`) — and that is fine because each filename is
+  unique. What PyPI rejects is re-uploading the *same* filename (e.g. rebuilding
+  and pushing an identical `…tar.gz` after a fix); that requires a new version.
 - **TestPyPI:** the same no-filename-reuse rule applies **while a release exists**,
   but TestPyPI **periodically prunes** projects and releases, so a name/version
   there is **not a permanent reservation** — treat TestPyPI as disposable and never

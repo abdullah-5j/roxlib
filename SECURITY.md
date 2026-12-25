@@ -42,10 +42,10 @@ Report security issues **in roxlib itself** privately — **do not open a public
 issue**, and never include real credentials, client data, or confidential
 engagement details in a report.
 
-If GitHub **private vulnerability reporting** is enabled for this repository, use
-the repository's **Security → "Report a vulnerability"** form. If that option is
-not available, contact the maintainer privately through a verified channel before
-disclosing anything publicly.
+GitHub **private vulnerability reporting** is enabled for this repository. Use the
+repository's **Security → "Report a vulnerability"** form to open a private advisory
+visible only to you and the maintainers. If you cannot reach that form, contact the
+maintainer privately through a verified channel before disclosing anything publicly.
 
 Please include a description, impact, reproduction steps, and any suggested
 remediation.
