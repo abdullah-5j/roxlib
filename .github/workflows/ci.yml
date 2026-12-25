@@ -107,37 +107,60 @@ jobs:
           python -m build
           twine check --strict dist/*
       - name: Install and verify OUTSIDE the checkout (wheel + sdist)
-        env:
-          ROX_NO_BANNER: "1"
         run: |
           set -euo pipefail
           WORK="$RUNNER_TEMP/dist-verify"
           rm -rf "$WORK"; mkdir -p "$WORK"
           cp dist/*.whl dist/*.tar.gz "$WORK/"
-          cd "$WORK"                       # nothing of the source tree on sys.path here
-          WHL=$(ls *.whl); SDIST=$(ls *.tar.gz)
-          venvpy() { local v="$1"; [ -x "$v/bin/python" ] && echo "$v/bin/python" || echo "$v/Scripts/python.exe"; }
-          venvbin() { local v="$1" n="$2"; [ -x "$v/bin/$n" ] && echo "$v/bin/$n" || echo "$v/Scripts/$n.exe"; }
+          # Version-agnostic verifier: run by the TARGET venv interpreter. It checks
+          # distribution metadata == roxlib.__version__ == its own `rox --version`,
+          # that the import resolves to site-packages (not a source checkout), that
+          # the core has no mandatory runtime deps, and that `rox --help` exits 0
+          # under the locale and UTF-8 encodings. check=True means a failed command
+          # fails the job (no `&& echo` that could mask a non-zero exit). No version
+          # string is hardcoded, so it keeps working across releases.
+          cat > "$WORK/verify_install.py" <<'PY'
+          import importlib.metadata as metadata
+          import os
+          import subprocess
+          import sysconfig
 
-          echo "::group::wheel install + import path + no mandatory deps"
-          python -m venv vw
-          PW=$(venvpy vw); "$PW" -m pip install -q --upgrade pip; "$PW" -m pip install -q "./$WHL"
-          "$PW" -c "import roxlib,os; p=os.path.dirname(roxlib.__file__); assert 'site-packages' in p, p; print('wheel import OK', roxlib.__version__, p)"
-          "$PW" -m pip check
-          "$PW" - <<'PY'
-          import importlib.metadata as m
-          reqs = m.requires("roxlib") or []
+          import roxlib
+
+          version = metadata.version("roxlib")
+          assert roxlib.__version__ == version, f"__version__ {roxlib.__version__} != metadata {version}"
+          pkgdir = os.path.dirname(roxlib.__file__)
+          assert "site-packages" in pkgdir, f"import resolved to {pkgdir}, not site-packages"
+
+          scripts = sysconfig.get_path("scripts")
+          cli = os.path.join(scripts, "rox.exe" if os.name == "nt" else "rox")
+          assert os.path.exists(cli), f"CLI entry point missing: {cli}"
+
+          env = {**os.environ, "ROX_NO_BANNER": "1"}
+          result = subprocess.run([cli, "--version"], check=True, capture_output=True, text=True, env=env)
+          assert result.stdout.strip() == f"roxlib {version}", repr(result.stdout)
+          for e in (env, {**env, "PYTHONIOENCODING": "utf-8"}):
+              subprocess.run([cli, "--help"], check=True, stdout=subprocess.DEVNULL, env=e)
+
+          reqs = metadata.requires("roxlib") or []
           mandatory = [r for r in reqs if "extra ==" not in r]
-          assert not mandatory, f"core must have no mandatory deps, found: {mandatory}"
-          print("no mandatory runtime dependencies: OK")
+          assert not mandatory, f"core must have no mandatory deps: {mandatory}"
+          print(f"verified install: roxlib {version} from {pkgdir}")
           PY
+          cd "$WORK"
+          WHL=$(ls *.whl); SDIST=$(ls *.tar.gz)
+          venvpy() { [ -x "$1/bin/python" ] && echo "$1/bin/python" || echo "$1/Scripts/python.exe"; }
+
+          echo "::group::wheel install + verify (metadata/CLI/import-path/deps/encoding)"
+          python -m venv vw; PW=$(venvpy vw); "$PW" -m pip install -q --upgrade pip; "$PW" -m pip install -q "./$WHL"
+          "$PW" -m pip check
+          "$PW" "verify_install.py"
           echo "::endgroup::"
 
-          echo "::group::CLI entry point + encoding (default and UTF-8)"
-          ROX=$(venvbin vw rox)
-          V=$("$ROX" --version); echo "version: $V"; [ "$(echo "$V" | tr -d '\r')" = "roxlib 0.7.9" ]
-          "$ROX" --help >/dev/null && echo "help (locale encoding) exit OK"
-          PYTHONIOENCODING=utf-8 "$ROX" --help >/dev/null && echo "help (utf-8) exit OK"
+          echo "::group::sdist install + verify"
+          python -m venv vsd; PS=$(venvpy vsd); "$PS" -m pip install -q --upgrade pip; "$PS" -m pip install -q "./$SDIST"
+          "$PS" -m pip check
+          "$PS" "verify_install.py"
           echo "::endgroup::"
 
           echo "::group::optional extras install independently"
@@ -147,10 +170,4 @@ jobs:
             case $ex in sigma) MOD=yaml;; vault) MOD=cryptography;; attack) MOD=mitreattack;; esac
             "$PE" -c "import $MOD; print('extra [$ex] -> $MOD OK')"
           done
-          echo "::endgroup::"
-
-          echo "::group::sdist install outside the checkout"
-          python -m venv vsd; PS=$(venvpy vsd); "$PS" -m pip install -q --upgrade pip
-          "$PS" -m pip install -q "./$SDIST"
-          "$PS" -c "import roxlib,os; assert 'site-packages' in os.path.dirname(roxlib.__file__); print('sdist import OK', roxlib.__version__)"
           echo "::endgroup::"

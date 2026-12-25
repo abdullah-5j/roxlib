@@ -38,8 +38,14 @@ support commitment; the policy may change as the project matures toward 1.0.
 
 ## Reporting a vulnerability
 
-Report security issues **in roxlib itself** privately to the maintainer via
-[GitHub's private vulnerability reporting](https://github.com/abdullah-5j/roxlib/security/advisories/new)
-rather than opening a public issue. Please include a description, impact,
-reproduction steps, and any suggested remediation. Do **not** include real
-credentials, client data, or confidential engagement details in a report.
+Report security issues **in roxlib itself** privately — **do not open a public
+issue**, and never include real credentials, client data, or confidential
+engagement details in a report.
+
+If GitHub **private vulnerability reporting** is enabled for this repository, use
+the repository's **Security → "Report a vulnerability"** form. If that option is
+not available, contact the maintainer privately through a verified channel before
+disclosing anything publicly.
+
+Please include a description, impact, reproduction steps, and any suggested
+remediation.

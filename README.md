@@ -226,85 +226,98 @@ foresight, the CLI reference, privacy, migrations and troubleshooting.
 
 ## Install
 
-roxlib needs **Python 3.9+**. The core engine is dependency-free and offline. The
-recommended way to install any Python package is inside a **virtual environment**
-(or via **pipx** if you only want the `rox` CLI) — see the matrix below.
-
-```bash
-pip install roxlib            # core engine (dependency-free, offline)
-```
-
-> **On Kali / Debian / Ubuntu seeing `error: externally-managed-environment`?**
-> That's [PEP 668](https://peps.python.org/pep-0668/) protecting the system
-> Python. **Don't** use `sudo pip` or `--break-system-packages`. Use a virtual
-> environment or pipx instead — both are shown below.
+roxlib needs **Python 3.9+**. The core engine is dependency-free and offline.
+Install it inside a **virtual environment** (recommended for any use, and required
+if you want to `import roxlib`), or via **pipx** if you only want the `rox` CLI.
+Both are shown below — pick one, don't install into the system Python.
 
 ### Virtual environment (recommended, all platforms)
 
-A venv is an isolated Python for one project; activate it and `pip`/`python`/`rox`
-all resolve to that environment.
+A venv is an isolated Python for one project; once activated, `python`, `pip` and
+`rox` all resolve to that environment.
 
 **Linux / macOS**
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install roxlib
+python -m pip install roxlib
 ```
 
-**Windows (PowerShell)**
+**Windows (PowerShell)** — activate with an explicit relative path:
 ```powershell
 py -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install roxlib
+.\.venv\Scripts\Activate.ps1
+python -m pip install roxlib
 ```
 
-On Debian/Ubuntu/Kali you may first need the venv module: `sudo apt install
-python3-venv` (installs the Python module only — not roxlib).
+Verify inside the activated venv (same interpreter for the CLI and for imports):
+```bash
+rox --version
+python -m pip show roxlib
+python -c "import roxlib; print(roxlib.__version__)"
+python -c "from roxlib import Engagement; print('ok')"
+```
 
-### pipx (CLI-only, no venv to manage)
+### Kali / Debian / Ubuntu (PEP 668)
 
-[pipx](https://pipx.pypa.io) installs a CLI into its own isolated environment and
-puts `rox` on your `PATH`, system-wide, without touching system packages. Use pipx
-when you just want the **`rox` command**; use a venv when you want to **`import
-roxlib`** in your own Python code.
+On these systems the system Python is *externally managed*, so a bare `pip install`
+fails with `error: externally-managed-environment`
+([PEP 668](https://peps.python.org/pep-0668/)). **Never** use `sudo pip`,
+`pip --user`, or `--break-system-packages` — they can corrupt system packages.
+Install the OS packages for your chosen method, then use a venv or pipx:
 
 ```bash
-sudo apt install pipx   # Debian/Kali/Ubuntu (or: python3 -m pip install --user pipx)
+# For a virtual environment:
+sudo apt install python3-venv python3-pip
+# For pipx:
+sudo apt install pipx
+```
+
+Then follow the venv steps above, or the pipx steps below.
+
+### pipx (CLI-only)
+
+[pipx](https://pipx.pypa.io) installs a CLI into its own isolated environment,
+**per-user by default**, and puts `rox` on your `PATH` without touching system
+packages. Use pipx when you only want the **`rox` command**; use a venv when you
+want to **`import roxlib`** in your own code (pipx's environment is not on your
+import path).
+
+```bash
 pipx ensurepath
 pipx install roxlib
+```
+
+Verify a pipx install via the CLI only (there is no importable package on your
+path):
+```bash
+rox --version
 ```
 
 Add an extra to a pipx install with: `pipx install "roxlib[sigma]"`.
 
 ### Optional extras
 
-The core is dependency-free; extras pull in only what they need:
+The core is dependency-free; extras pull in only what they need (install them the
+same way, inside your venv or via pipx):
 
 ```bash
-pip install "roxlib[sigma]"    # import your own SigmaHQ rule directory (pyyaml)
-pip install "roxlib[attack]"   # pull live MITRE ATT&CK (mitreattack-python)
-pip install "roxlib[vault]"    # encrypted evidence vault (cryptography)
-pip install "roxlib[sigma,vault]"   # combine extras
+python -m pip install "roxlib[sigma]"    # import your own SigmaHQ rule directory (pyyaml)
+python -m pip install "roxlib[attack]"   # pull live MITRE ATT&CK (mitreattack-python)
+python -m pip install "roxlib[vault]"    # encrypted evidence vault (cryptography)
+python -m pip install "roxlib[sigma,vault]"   # combine extras
 ```
 
 The core ships a **curated knowledge pack** (ATT&CK data-component → Sysmon/Security
 event mappings following the Center for Threat-Informed Defense sensor mappings,
 plus seed detection rules). No network, no heavy deps.
 
-### Verify
-
-```bash
-rox --version                       # -> roxlib 0.7.9
-python -c "import roxlib; print(roxlib.__version__)"
-python -c "from roxlib import Engagement; print('ok')"
-```
-
 ### Upgrade / uninstall
 
 ```bash
-pip install --upgrade roxlib        # in a venv
-pip uninstall roxlib                # in a venv
-pipx upgrade roxlib                 # if installed with pipx
+python -m pip install --upgrade roxlib   # in a venv
+python -m pip uninstall roxlib           # in a venv
+pipx upgrade roxlib                       # if installed with pipx
 pipx uninstall roxlib
 ```
 
@@ -312,11 +325,11 @@ pipx uninstall roxlib
 
 | Symptom | Fix |
 | --- | --- |
-| `error: externally-managed-environment` (PEP 668) | Use a **venv** or **pipx** (above). Never `sudo pip` / `--break-system-packages`. |
+| `error: externally-managed-environment` (PEP 668) | Use a **venv** or **pipx** (above). Never `sudo pip`, `pip --user`, or `--break-system-packages`. |
 | `rox: command not found` after pipx install | Run `pipx ensurepath`, then open a new shell. In a venv, make sure it's **activated**. |
-| `No module named roxlib` | You're in a different interpreter than the install. Activate the venv, or run `python -m roxlib ...`. |
-| `python3 -m venv` fails on Debian/Kali | `sudo apt install python3-venv`. |
-| Want encryption but hit a `cryptography` error | Install the extra: `pip install "roxlib[vault]"`. |
+| `No module named roxlib` | You're using a different interpreter than the install. Activate the venv and use its `python`. (pipx installs the CLI only — not an importable package.) |
+| `python3 -m venv` fails on Debian/Kali | `sudo apt install python3-venv python3-pip`. |
+| Want encryption but hit a `cryptography` error | Install the extra: `python -m pip install "roxlib[vault]"`. |
 
 More detail: [docs/getting-started.md](docs/getting-started.md).
 

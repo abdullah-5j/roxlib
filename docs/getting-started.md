@@ -3,67 +3,95 @@
 ## Install
 
 roxlib needs **Python 3.9+** (Linux, Windows, macOS). The core engine has **zero
-runtime dependencies**. Install it inside a virtual environment, or via pipx if you
-only want the CLI.
-
-```bash
-pip install roxlib                 # core, zero runtime dependencies
-pip install "roxlib[sigma]"        # + SigmaHQ ruleset matching (pyyaml)
-pip install "roxlib[vault]"        # + at-rest evidence encryption (cryptography)
-pip install "roxlib[attack]"       # + live MITRE ATT&CK pull
-```
+runtime dependencies**. Install it inside a **virtual environment** (recommended,
+and required to `import roxlib`), or via **pipx** if you only want the CLI. Don't
+install into the system Python.
 
 ### Recommended: a virtual environment
 
 **Linux / macOS**
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install roxlib
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install roxlib
 ```
 
-**Windows (PowerShell)**
+**Windows (PowerShell)** — activate with an explicit relative path:
 ```powershell
-py -m venv .venv; .venv\Scripts\Activate.ps1
-pip install roxlib
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install roxlib
+```
+
+Extras (install inside the activated venv):
+```bash
+python -m pip install "roxlib[sigma]"    # SigmaHQ ruleset matching (pyyaml)
+python -m pip install "roxlib[vault]"    # at-rest evidence encryption (cryptography)
+python -m pip install "roxlib[attack]"   # live MITRE ATT&CK pull
 ```
 
 ### Kali / Debian / Ubuntu (PEP 668)
 
-Modern Debian-family systems mark the system Python as *externally managed*, so a
-bare `pip install roxlib` fails with `error: externally-managed-environment`. **Do
-not** use `sudo pip` or `--break-system-packages` — they can corrupt system
-packages. Use one of:
-
-- **A virtual environment** (above). You may first need `sudo apt install
-  python3-venv` for the venv module itself.
-- **pipx**, for a CLI-only install that stays isolated but lands `rox` on your
-  `PATH`:
-  ```bash
-  sudo apt install pipx    # or: python3 -m pip install --user pipx
-  pipx ensurepath
-  pipx install roxlib      # add extras: pipx install "roxlib[sigma]"
-  ```
-
-**pipx vs. venv:** pipx is for *using the `rox` command* (it manages a hidden env
-per app); a venv is for *developing against `import roxlib`* in your own project.
-
-### Verify, upgrade, uninstall
+Debian-family systems mark the system Python as *externally managed*, so a bare
+`pip install roxlib` fails with `error: externally-managed-environment`. **Do not**
+use `sudo pip`, `pip --user`, or `--break-system-packages` — they can corrupt
+system packages. Install the OS package for your chosen method first:
 
 ```bash
-rox --version                               # -> roxlib 0.7.9
+sudo apt install python3-venv python3-pip   # for a virtual environment
+sudo apt install pipx                        # for pipx
+```
+
+Then use the venv steps above, or pipx below.
+
+### pipx (CLI only)
+
+[pipx](https://pipx.pypa.io) installs the `rox` CLI into its own isolated
+environment, **per-user by default**, and puts it on your `PATH` without touching
+system packages.
+
+```bash
+pipx ensurepath
+pipx install roxlib          # add extras: pipx install "roxlib[sigma]"
+```
+
+**pipx vs. venv:** pipx is for *using the `rox` command* — its environment is not
+on your import path, so you can't `import roxlib` from it. A venv is for
+*developing against `import roxlib`* in your own project.
+
+### Verify
+
+In a **venv** (same interpreter for CLI and imports):
+```bash
+rox --version
+python -m pip show roxlib
 python -c "import roxlib; print(roxlib.__version__)"
-pip install --upgrade roxlib                # venv;  pipx upgrade roxlib
-pip uninstall roxlib                        # venv;  pipx uninstall roxlib
+```
+
+With **pipx** (CLI only — there is no importable package on your path):
+```bash
+rox --version
+```
+
+### Upgrade / uninstall
+
+```bash
+python -m pip install --upgrade roxlib   # venv
+python -m pip uninstall roxlib           # venv
+pipx upgrade roxlib                        # pipx
+pipx uninstall roxlib
 ```
 
 ### Troubleshooting
 
-- `externally-managed-environment` → use a venv or pipx (never `sudo pip`).
+- `externally-managed-environment` → use a venv or pipx (never `sudo pip`,
+  `pip --user`, or `--break-system-packages`).
 - `rox: command not found` → `pipx ensurepath` then reopen the shell, or activate
   your venv.
-- `No module named roxlib` → you're in a different interpreter than the install;
-  activate the venv or use `python -m roxlib`.
-- `python3 -m venv` fails on Debian/Kali → `sudo apt install python3-venv`.
+- `No module named roxlib` → you're using a different interpreter than the install;
+  activate the venv and use its `python` (pipx installs the CLI only, not an
+  importable package).
+- `python3 -m venv` fails on Debian/Kali → `sudo apt install python3-venv python3-pip`.
 
 ## A five-minute tour
 

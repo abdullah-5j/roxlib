@@ -3,76 +3,88 @@
 Releases are automated by [`.github/workflows/release.yml`](.github/workflows/release.yml)
 using **PyPI Trusted Publishing (OIDC)** — no API tokens are stored.
 
-## One-time setup (maintainer)
+## Trusted publishers & environments (already configured)
 
-1. On <https://pypi.org/manage/account/publishing/>, add a **pending**
-   GitHub Actions trusted publisher:
+These exist for this project and do **not** need recreating:
 
-   | Field | Value |
-   | --- | --- |
-   | PyPI Project Name | `roxlib` |
-   | Owner | `abdullah-5j` |
-   | Repository | `roxlib` |
-   | Workflow | `release.yml` |
-   | Environment | `pypi` |
+| Registry | Publisher (Project / Owner / Repo / Workflow / Environment) | GitHub environment |
+| --- | --- | --- |
+| PyPI (prod) | `roxlib` / `abdullah-5j` / `roxlib` / `release.yml` / `pypi` | `pypi` — **required reviewer** (human approval gate) |
+| TestPyPI | `roxlib` / `abdullah-5j` / `roxlib` / `release.yml` / `testpypi` | `testpypi` |
 
-   (Repeat on <https://test.pypi.org/> with environment `testpypi` for dry runs.)
+The table is kept for reference (e.g. recreating the setup elsewhere). To add a
+publisher: <https://pypi.org/manage/account/publishing/> and
+<https://test.pypi.org/manage/account/publishing/>; environments live under repo
+**Settings → Environments**. Do not broaden the publish jobs' permissions or remove
+the production reviewer gate.
 
-2. In **Settings → Environments**, create `pypi` (add a required reviewer so a
-   human approves each publish) and `testpypi`.
+## Cutting a release (PR-first — the verified process)
 
-## Cutting a release
+This is the single source of truth; the steps below are exactly how 0.7.9 shipped
+(TestPyPI rehearsal → production PyPI, both via Trusted Publishing).
 
-1. Bump `__version__` in `roxlib/__init__.py` and update `CHANGELOG.md`.
-2. Commit, tag, push:
-
+1. **Prepare on a `review/<version>` branch.** Bump `__version__` in
+   `roxlib/__init__.py`, move the `## [Unreleased]` notes under a `## [X.Y.Z]`
+   heading in `CHANGELOG.md`, commit locally.
+2. **Push the review branch and let CI go green** — the full matrix
+   (Windows/Linux/macOS + packaging/ruff/mypy/bandit + the Distribution job) before
+   touching `main`.
+3. **TestPyPI rehearsal (optional but recommended).** Ensure the `testpypi`
+   environment's deployment-branch policy **includes the review branch**, then
+   **Actions → Release → Run workflow** with branch = the review branch and
+   `target = testpypi`. Verify by re-hashing the published wheel/sdist against the
+   TestPyPI JSON API and installing into a clean venv from TestPyPI.
+4. **Land on `main` via a PR** so CodeQL and CI run in the `main` context; merge
+   with a merge commit.
+5. **Tag + Release.** Annotated tag at the exact merged commit, pushed, then a
+   GitHub Release from that tag:
    ```bash
-   git tag -a v0.1.0 -m "release: 0.1.0"
-   git push origin v0.1.0
+   git tag -a vX.Y.Z -m "release: X.Y.Z"   # at the merged commit
+   git push origin vX.Y.Z
    ```
-
-3. Create a GitHub Release from that tag — publishing it triggers the workflow
-   and uploads to PyPI after the `pypi` environment is approved.
-
-### Dry run
-
-**Actions → Release → Run workflow → `testpypi`** builds and publishes to
-TestPyPI without cutting a release.
-
-## Verified process & lessons (from the 0.7.9 release)
-
-The 0.7.9 release went out via TestPyPI rehearsal → production PyPI, both through
-Trusted Publishing. Points worth repeating:
-
-1. **Stabilise on a `review/<version>` branch first.** Push the candidate there and
-   let the full CI matrix (Windows/Linux/macOS + packaging/ruff/mypy/bandit) go
-   green before touching `main`.
-2. **TestPyPI rehearsal.** Add the TestPyPI pending publisher (environment
-   `testpypi`) and a GitHub `testpypi` environment whose deployment-branch policy
-   **includes the review branch**, then dispatch `Release → testpypi` from that
-   branch. Verify by re-hashing the published wheel/sdist against the TestPyPI JSON
-   API and installing into a clean venv from TestPyPI.
-   - A TestPyPI version can be uploaded **only once** — it is permanently reserved.
-3. **Land on `main` via PR** so CodeQL and CI run in the `main` context; merge with
-   a merge commit.
-4. **Production `pypi` environment.** Create it with a **required reviewer**
-   (human approval gate) and, critically, a deployment-branch policy that allows
-   the **tag** (type `tag`, pattern `v*`) — a published Release triggers the
-   workflow on the *tag* ref, so a `main`-only rule blocks it.
-5. **Cut the release.** Annotated tag `vX.Y.Z` at the exact merged commit, push it,
-   create the GitHub Release from that tag. Publishing the Release triggers
-   `publish-pypi`; a reviewer approves the `pypi` deployment in the Actions UI.
+   Publishing the Release triggers `publish-pypi`; a reviewer approves the `pypi`
+   deployment in the Actions UI.
 6. **Post-publish verification.** Re-hash the PyPI artifacts against the PyPI JSON
    API and install `roxlib==X.Y.Z` into a clean venv outside any checkout; confirm
    `rox --version` and `import roxlib`.
-   - Production and TestPyPI artifacts are built by separate runs, so their hashes
-     differ — compare each against its own registry, not against each other.
-7. **Cleanup.** After merge, the `review/<version>` branch can be deleted; remove
-   its now-stale entry from the `testpypi` environment's branch policy (or use a
-   `review/*` pattern to avoid per-release edits).
+7. **Cleanup.** Delete the merged `review/<version>` branch and update the
+   `testpypi` environment's branch policy (see below).
+
+### Registry reservation semantics (important)
+
+- **Production PyPI:** a filename and a version are **never reusable** once
+  uploaded, and the project name is permanently held. Each release needs a new
+  version; a failed/yanked upload still burns that filename.
+- **TestPyPI:** the same no-filename-reuse rule applies **while a release exists**,
+  but TestPyPI **periodically prunes** projects and releases, so a name/version
+  there is **not a permanent reservation** — treat TestPyPI as disposable and never
+  rely on it to hold a name.
+- Because prod and TestPyPI artifacts are built by **separate runs**, their hashes
+  differ — always compare each against *its own* registry, never against each other.
+
+### Current deployment rules & intended next refs (maintainer approval required)
+
+As configured today, the environment branch/tag policies still reference the 0.7.9
+release:
+
+- `testpypi` environment → deployment branch policy includes **`review/0.7.9`**
+  (now deleted — stale).
+- `pypi` environment → deployment tag policy references **`v0.7.9`** (and/or the
+  `v*` pattern) and keeps its **required reviewer**.
+
+Before the next release, a maintainer should approve updating these to the exact
+intended refs — do **not** broaden them automatically:
+
+| Environment | Add / confirm | Purpose |
+| --- | --- | --- |
+| `testpypi` | `review/0.7.10` (or switch to a `review/*` pattern) | allow the next rehearsal dispatch |
+| `pypi` | tag `v0.7.10` (covered if a `v*` pattern is already set) | allow the next Release to deploy |
+
+Keep the `pypi` required reviewer in place; these changes add only the specific
+next refs.
 
 ### A note for users on PEP 668 systems
 
 Kali/Debian/Ubuntu may reject a bare `pip install roxlib` with
 `externally-managed-environment`. The README documents the supported fixes (venv or
-pipx). **Never** suggest `sudo pip` or `--break-system-packages`.
+pipx). **Never** suggest `sudo pip`, `pip --user`, or `--break-system-packages`.
