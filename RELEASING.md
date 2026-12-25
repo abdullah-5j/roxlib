@@ -52,11 +52,11 @@ This is the single source of truth; the steps below are exactly how 0.7.9 shippe
 
 ### Registry reservation semantics (important)
 
-- **Production PyPI:** a filename and a version are **never reusable** once
-  uploaded — each release needs a new version, and a failed/yanked upload still
-  burns that filename. The project name stays registered to the project and is not
-  auto-released, but this is **not an absolute permanent claim**: PyPI can reclaim
-  or transfer an inactive/abandoned name under its PEP 541 name-retention policy.
+- **Production PyPI:** a **filename is never reusable** once uploaded — a failed or
+  yanked upload still burns that filename. The project name stays registered to the
+  project and is not auto-released, but this is **not an absolute permanent claim**:
+  PyPI can reclaim or transfer an inactive/abandoned name under its PEP 541
+  name-retention policy.
 - **Filename reuse vs. multiple files per release:** "never reusable" applies to a
   specific filename, not to the release. One release normally uploads **several
   distinct files** — an sdist (`roxlib-X.Y.Z.tar.gz`) plus one or more wheels

@@ -6,7 +6,7 @@ Enforce scope · forecast detection before you act · keep a tamper-evident reco
 <p align="center">
 <a href="https://github.com/abdullah-5j/roxlib/actions/workflows/ci.yml"><img src="https://github.com/abdullah-5j/roxlib/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 <a href="https://pypi.org/project/roxlib/"><img src="https://img.shields.io/pypi/v/roxlib.svg" alt="PyPI"></a>
-<img src="https://img.shields.io/badge/python-3.9%E2%80%933.13-blue.svg" alt="Python 3.9-3.13">
+<img src="https://img.shields.io/badge/python-3.9%E2%80%933.14-blue.svg" alt="Python 3.9-3.14">
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="MIT License"></a>
 </p>
 
