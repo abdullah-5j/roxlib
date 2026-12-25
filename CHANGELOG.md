@@ -3,6 +3,107 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.9] - 2026-12-25
+
+Three recovery-path fixes driven by an eighth independent suite
+(`tests/test_roxlib_recovery_078.py`, 3 failing + 1 passing control on Windows
+3.12 and Ubuntu-WSL 3.14 against 0.7.8). No new features; the OS-managed lock
+architecture is unchanged; all prior release suites preserved.
+
+### Fixed
+- **A rejected close no longer replays over a later save.** `Engagement.close()`
+  marked `closed_at` dirty before attempting the write; on a rejected close it
+  reset the value but left the field pending, so the session's next unrelated
+  `save()` would re-persist the abandoned closure — clobbering a closure another
+  session had legitimately committed in the meantime. `close()` now snapshots the
+  pending-field state and restores it exactly on failure (adding `closed_at` to,
+  rather than replacing, any edits already pending), so a rejected close leaves no
+  trace and logs no closure event.
+- **Deduplication never hands back corrupt bytes.** The duplicate path trusted a
+  matching record's recorded digest even when its stored blob had since changed on
+  disk. Adding evidence now reuses a prior blob only when that candidate is
+  plaintext, policy-compatible, and still verifies against its recorded hash; a
+  damaged or unverifiable match is skipped and the incoming bytes are stored fresh
+  instead, so every successful new record verifies after reload. The damaged
+  original is left untouched for investigation.
+- **An interrupt right after the index swap keeps the committed blob.** `add()`'s
+  failure cleanup removed the attempt's owned `blobs/<id>` unconditionally, so a
+  crash (e.g. `KeyboardInterrupt`) immediately after the atomic index replace
+  deleted bytes the now-committed index referenced. Cleanup now destroys owned
+  data only when it can confirm under the shared lock (no nested acquisition) that
+  the commit never landed; if the swap completed — or the committed state cannot
+  be determined reliably — the bytes are preserved and the interruption
+  propagates. Genuine pre-commit failures still clean up exactly as before.
+
+### Verification & coverage
+237 source tests pass (the 4 recovery cases added); 59/59 release checks pass
+against a freshly built 0.7.9 wheel **run from outside the checkout on Windows
+(CPython 3.14.7)**. `twine check` passes on both distributions; ruff and mypy are
+clean; bandit reports 0 medium/high (5 pre-existing low B101/B110/B112, none
+added). Coverage (coverage JSON totals): **statements 2734/2951 (92.65%)**,
+**branches 689/812 (84.85%)**, **combined 90.96%**.
+
+### Platforms & limitations
+- Verified locally on **Windows only** (CPython 3.14.7). Linux (Ubuntu) and macOS
+  are covered by **hosted GitHub Actions CI**, which runs only on push; this
+  release is kept committed locally pending authorization, so no Linux/macOS pass
+  is claimed for the 0.7.9 commit.
+- Unchanged honest limits: advisory, same-host lock (not distributed, not ACID);
+  cross-store operations are idempotent but not a single transaction; two sessions
+  writing the same field of the same row is last-writer-wins (counters stay
+  exact).
+
+## [0.7.8] - 2026-12-25
+
+Evidence-integrity and closure-atomicity fixes driven by a seventh independent
+suite (`tests/test_roxlib_consistency_077.py`, 3 failing on Windows 3.12 and
+Ubuntu-WSL 3.14 on 0.7.7). No new features; the OS-managed lock architecture is
+unchanged; all prior release suites preserved.
+
+### Fixed
+- **Evidence index and blob stay consistent after a failed write.** Adding
+  evidence now commits its index entry through the same atomic path as every other
+  store write — build a complete temporary index, flush, fsync, then
+  `os.replace` under the engagement lock — so the replace is the single commit
+  point. A failure before it (copy, encryption, record build, or the index fsync)
+  leaves the committed index untouched and removes only the files the failed
+  attempt owns (`blobs/<id>`); a shared or already-committed blob is never
+  deleted. An index therefore never references missing bytes, a previously
+  verified record survives a failed subsequent add, and retrying the same input
+  succeeds.
+- **Acquisition integrity: digest and size come from the stored bytes.** The
+  recorded SHA-256 and size are now derived from the bytes actually written — the
+  stored blob for plaintext, and a single in-memory snapshot (the plaintext) for
+  encrypted evidence — not from a separate read of the source. A source that
+  changes between hashing and storage can no longer desynchronise the record, so
+  a successful capture always verifies after reload (deduplication and both
+  storage policies included).
+- **Closure re-checks mandatory cleanup atomically with the commit.**
+  `Engagement.close()` now performs the final read of mandatory cleanup items, the
+  force/override check, and the persisted closure as one coordinated operation
+  under the engagement lock (inside the locked manifest helper, with no second
+  acquisition of the non-reentrant lock). A mandatory item registered by another
+  session before the closure commits blocks the close; a rejected close leaves the
+  in-memory and on-disk closure state unchanged and emits no close event.
+
+### Verification & coverage
+233 source tests pass; 55/55 release checks pass against a freshly built 0.7.8
+wheel **run from outside the checkout on Windows (CPython 3.14.7)**; the seeded
+four-worker duplicate test passed 10/10 and the distinct-row process test 3/3;
+`twine check` passes on both distributions. ruff/mypy/bandit clean. Coverage
+(coverage JSON totals): **statements 2720/2932 (92.77%)**, **branches 682/804
+(84.80%)**, **combined 91.06%**.
+
+### Platforms & limitations
+- Verified locally on **Windows only** (CPython 3.14.7). Linux/macOS are covered
+  by **hosted GitHub Actions CI**, which runs only on push; this release is
+  committed locally and that run has not happened, so no Linux/macOS pass is
+  claimed for this commit.
+- Unchanged honest limits: advisory, same-host lock (not distributed, not ACID);
+  cross-store operations are idempotent but not a single transaction; two sessions
+  writing the same field of the same row is last-writer-wins (counters stay
+  exact).
+
 ## [0.7.7] - 2026-12-25
 
 Release-blocker fixes driven by a sixth independent suite

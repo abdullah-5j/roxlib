@@ -109,5 +109,5 @@ __all__ = [
     "__version__",
 ]
 
-__version__ = "0.7.7"
+__version__ = "0.7.9"
 __author__ = "abdullah-5j"

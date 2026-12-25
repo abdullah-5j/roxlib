@@ -10,6 +10,47 @@ Legend: ✅ done & verified · 🟡 partial · ⬜ pending · ⛔ out of scope.
 - Reproduced 4 confirmed bugs against 0.2.0: authz windows lost on round-trip;
   `strict` not enforced; missing ledger → INTACT; empty ledger → INTACT.
 
+## 0.7.9 — recovery paths (rejected close / corrupt-dedup / post-swap interrupt) — ✅ verified local
+Eighth independent suite (`tests/test_roxlib_recovery_078.py`, 3 fail + 1 passing
+control on Windows 3.12 / Ubuntu-WSL 3.14 against 0.7.8) now green; architecture
+unchanged; all prior suites preserved. Fixes: (1) `close()` snapshots and restores
+the pending-field state on a rejected close (adds `closed_at` to, never replaces,
+pending edits) so a failed close no longer leaves `closed_at` dirty for a later
+`save()` to replay over another session's committed closure; rejection logs no
+event. (2) Dedup reuses a prior blob only if the candidate is plaintext,
+policy-compatible, and still verifies against its recorded hash — a corrupt/changed
+match is skipped and the incoming bytes stored fresh (every new record verifies
+after reload); the damaged original is left for investigation. (3) `add()` failure
+cleanup removes the owned blob only when it can confirm under the shared lock (no
+nested acquire) that the commit never landed; a completed swap — or an undeterminable
+state — preserves the bytes and propagates the interrupt, while genuine pre-commit
+failures still clean up as before. Verified: 237 source tests; 59/59 release checks
+vs a fresh 0.7.9 wheel outside the checkout on **Windows CPython 3.14.7**; twine
+clean; ruff/mypy clean; bandit 0 medium/high (5 pre-existing low, none added).
+Coverage (JSON): statements 2734/2951 (92.65%), branches 689/812 (84.85%), combined
+90.96%. **Windows only locally**; Linux (Ubuntu) / macOS via hosted CI (not run).
+**Kept local — not pushed.**
+
+## 0.7.8 — evidence integrity & closure atomicity — ✅ verified local
+Seventh independent suite (`tests/test_roxlib_consistency_077.py`, 3 fail on
+Windows 3.12 / Ubuntu-WSL 3.14 on 0.7.7) now green; OS-lock architecture retained;
+all prior suites preserved. Fixes: (1) evidence add commits its index via the
+atomic temp+fsync+replace path (replace = commit point); a failure before it keeps
+the committed index intact and removes only the failed attempt's private blob,
+never a shared/committed one (a prior verified record survives a failed add;
+retry works). (2) Digest/size derived from the stored bytes — the stored blob for
+plaintext, a single plaintext snapshot for encrypted — so a source changing
+between hash and store can't desync; successful captures verify after reload. (3)
+close() does the final mandatory-cleanup read + override check + closure persist as
+one coordinated op under the engagement lock (locked manifest helper, no double
+acquire); a concurrent mandatory registration before commit blocks the close, and
+a rejected close leaves state unchanged with no close event. Verified: 233 source
+tests; 55/55 release checks vs a fresh 0.7.8 wheel outside the checkout on
+**Windows CPython 3.14.7**; dup 10/10, distinct 3/3; twine clean; ruff/mypy/bandit
+clean. Coverage (JSON): statements 2720/2932 (92.77%), branches 682/804 (84.80%),
+combined 91.06%. **Windows only locally**; Linux/macOS via hosted CI (not run).
+**Kept local — not pushed.**
+
 ## 0.7.7 — release blockers (locking/isolation/evidence/auth-recovery) — ✅ verified local
 Sixth independent suite (`tests/test_roxlib_commit_076.py`, 3 fail Windows / 4
 Ubuntu-WSL on 0.7.6) now green. Fixes: (1) OS-managed kernel byte-range lock
