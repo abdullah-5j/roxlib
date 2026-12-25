@@ -323,8 +323,17 @@ class Engagement:
         # close, and a rejected close leaves in-memory and on-disk state unchanged
         # and emits no close event.
         prev_closed = self.closed_at
+        # Capture the pending-field state so a rejected close restores it exactly:
+        # a failed close must not leave ``closed_at`` marked dirty, or a later
+        # unrelated save() would replay the abandoned closure (clobbering a
+        # closure another session legitimately committed in the meantime).
+        prev_dirty = self._dirty_fields if self._dirty_fields is None else set(self._dirty_fields)
         self.closed_at = _now_iso()
-        self._dirty_fields = {"closed_at"}
+        if self._dirty_fields is None:
+            self._dirty_fields = {"closed_at"}
+        else:
+            # Preserve any legitimate edits already pending; just add closed_at.
+            self._dirty_fields = set(self._dirty_fields) | {"closed_at"}
         self._closing = (force, reason)
         self._closing_blocked = False
         try:
@@ -332,6 +341,7 @@ class Engagement:
             forced = bool(self._closing_blocked)
         except BaseException:
             self.closed_at = prev_closed
+            self._dirty_fields = prev_dirty
             raise
         finally:
             self._closing = None

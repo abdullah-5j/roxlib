@@ -10,6 +10,27 @@ Legend: ✅ done & verified · 🟡 partial · ⬜ pending · ⛔ out of scope.
 - Reproduced 4 confirmed bugs against 0.2.0: authz windows lost on round-trip;
   `strict` not enforced; missing ledger → INTACT; empty ledger → INTACT.
 
+## 0.7.9 — recovery paths (rejected close / corrupt-dedup / post-swap interrupt) — ✅ verified local
+Eighth independent suite (`tests/test_roxlib_recovery_078.py`, 3 fail + 1 passing
+control on Windows 3.12 / Ubuntu-WSL 3.14 against 0.7.8) now green; architecture
+unchanged; all prior suites preserved. Fixes: (1) `close()` snapshots and restores
+the pending-field state on a rejected close (adds `closed_at` to, never replaces,
+pending edits) so a failed close no longer leaves `closed_at` dirty for a later
+`save()` to replay over another session's committed closure; rejection logs no
+event. (2) Dedup reuses a prior blob only if the candidate is plaintext,
+policy-compatible, and still verifies against its recorded hash — a corrupt/changed
+match is skipped and the incoming bytes stored fresh (every new record verifies
+after reload); the damaged original is left for investigation. (3) `add()` failure
+cleanup removes the owned blob only when it can confirm under the shared lock (no
+nested acquire) that the commit never landed; a completed swap — or an undeterminable
+state — preserves the bytes and propagates the interrupt, while genuine pre-commit
+failures still clean up as before. Verified: 237 source tests; 59/59 release checks
+vs a fresh 0.7.9 wheel outside the checkout on **Windows CPython 3.14.7**; twine
+clean; ruff/mypy clean; bandit 0 medium/high (5 pre-existing low, none added).
+Coverage (JSON): statements 2734/2951 (92.65%), branches 689/812 (84.85%), combined
+90.96%. **Windows only locally**; Linux (Ubuntu) / macOS via hosted CI (not run).
+**Kept local — not pushed.**
+
 ## 0.7.8 — evidence integrity & closure atomicity — ✅ verified local
 Seventh independent suite (`tests/test_roxlib_consistency_077.py`, 3 fail on
 Windows 3.12 / Ubuntu-WSL 3.14 on 0.7.7) now green; OS-lock architecture retained;

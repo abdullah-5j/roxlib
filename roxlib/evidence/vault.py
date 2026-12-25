@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from .._locking import file_lock, read_text_retry, replace_retry
-from ..exceptions import DependencyError, EvidenceError
+from ..exceptions import DependencyError, EvidenceError, LockError
 from .integrity import sha256_bytes, sha256_file
 from .models import CLASSIFICATIONS, DEFAULT_CLASSIFICATION, Evidence
 from .retention import is_expired, retain_until
@@ -160,6 +160,37 @@ class EvidenceVault:
         assert affected is not None
         return self.get(affected)
 
+    def _committed(self, ev_id: str) -> Optional[bool]:
+        """Best-effort: is ``ev_id`` present in the committed on-disk index?
+
+        Acquires the shared lock (never nested — called only after ``_rewrite``
+        has released it) and reads the current index. Returns ``True``/``False``,
+        or ``None`` when the committed state cannot be determined reliably (lock
+        unavailable, index unreadable). On ``None`` the caller must not destroy
+        owned data — recovery is left to the operator. Deliberately swallows the
+        probe's own failures so the caller's original exception propagates."""
+        try:
+            with file_lock(self._lock()):
+                try:
+                    return any(e.id == ev_id for e in self._read_index())
+                except EvidenceError:
+                    return None
+        except (OSError, LockError):
+            return None
+
+    def _reusable_duplicate(self, probe: str) -> Optional[Evidence]:
+        """Return an existing *plaintext* record with identical content whose
+        stored blob still verifies, or ``None``.
+
+        Deduplication must never hand back a candidate whose underlying bytes
+        have since changed: a damaged or policy-incompatible match is skipped so
+        the incoming bytes are stored fresh instead, and the damaged original is
+        left untouched for investigation."""
+        for r in self._records:
+            if r.sha256 == probe and not r.encrypted and self.verify(r.id):
+                return r
+        return None
+
     # -- adding -----------------------------------------------------------
     def add(
         self,
@@ -196,9 +227,11 @@ class EvidenceVault:
         probe = sha256_file(src)
 
         self._load()  # reconcile with disk (another session may have added evidence)
-        # Deduplicate only when the storage policy matches: an explicit request to
-        # encrypt must not be silently satisfied by an existing plaintext blob.
-        existing = None if encrypt else next((r for r in self._records if r.sha256 == probe), None)
+        # Deduplicate only against a verified, policy-compatible candidate: an
+        # explicit request to encrypt must not be satisfied by a plaintext blob,
+        # and a matching record whose stored bytes have changed is never reused
+        # (we store the incoming bytes fresh instead, below).
+        existing = None if encrypt else self._reusable_duplicate(probe)
         ev_id = uuid.uuid4().hex
 
         if existing is not None:
@@ -237,8 +270,15 @@ class EvidenceVault:
                                     None, encrypted, retain_days, note)
             return self._apply(self._insert(ev))
         except BaseException:
-            with contextlib.suppress(OSError):
-                shutil.rmtree(owned_dir, ignore_errors=True)
+            # Only destroy our owned blob when we can confirm the commit never
+            # landed. If the atomic index swap already completed (or we cannot
+            # determine it), the bytes may now be referenced — preserve them and
+            # propagate the failure rather than orphan a committed record. This
+            # keeps the original pre-commit cleanup behaviour for genuine
+            # pre-commit failures.
+            if self._committed(ev_id) is False:
+                with contextlib.suppress(OSError):
+                    shutil.rmtree(owned_dir, ignore_errors=True)
             raise
 
     def _build_record(self, ev_id, src, stored_path, size, digest, description, operator,
