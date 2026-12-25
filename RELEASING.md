@@ -70,26 +70,25 @@ This is the single source of truth; the steps below are exactly how 0.7.9 shippe
 - Because prod and TestPyPI artifacts are built by **separate runs**, their hashes
   differ — always compare each against *its own* registry, never against each other.
 
-### Current deployment rules & intended next refs (maintainer approval required)
+### Deployment environment refs — rotate per release (maintainer approval required)
 
-As configured today, the environment branch/tag policies still reference the 0.7.9
-release:
+The `pypi` and `testpypi` GitHub environments each pin an **exact** deployment ref,
+so they must be rotated to the release being shipped. Do not confirm the live
+values from this document — read them with
+`gh api repos/<owner>/<repo>/environments/<env>/deployment-branch-policies`.
 
-- `testpypi` environment → deployment branch policy includes **`review/0.7.9`**
-  (now deleted — stale).
-- `pypi` environment → deployment tag policy references **`v0.7.9`** (and/or the
-  `v*` pattern) and keeps its **required reviewer**.
+For a release `X.Y.Z` (replace the placeholders with the real version, e.g.
+`review/0.7.11` and `v0.7.11`), a maintainer should approve the following before
+shipping — add the new exact ref **then** remove the previous one, so the allow-list
+is never empty (an empty custom policy is treated as unrestricted):
 
-Before the next release, a maintainer should approve updating these to the exact
-intended refs — do **not** broaden them automatically:
+| Environment | Set (exact ref) | Then remove | Purpose |
+| --- | --- | --- | --- |
+| `testpypi` | branch **`review/X.Y.Z`** (create the branch first) | the prior `review/*` entry | allow the next rehearsal dispatch |
+| `pypi` | tag **`vX.Y.Z`** | the prior `v*` tag entry | allow the next Release to deploy |
 
-| Environment | Add / confirm | Purpose |
-| --- | --- | --- |
-| `testpypi` | `review/0.7.10` (or switch to a `review/*` pattern) | allow the next rehearsal dispatch |
-| `pypi` | tag `v0.7.10` (covered if a `v*` pattern is already set) | allow the next Release to deploy |
-
-Keep the `pypi` required reviewer in place; these changes add only the specific
-next refs.
+Use **exact** refs — never a `review/*` or `v*` wildcard — and keep the `pypi`
+**required reviewer** in place; these changes only rotate the specific ref.
 
 ### A note for users on PEP 668 systems
 

@@ -322,6 +322,14 @@ class Engagement:
         # item registered by another session before the closure commits blocks the
         # close, and a rejected close leaves in-memory and on-disk state unchanged
         # and emits no close event.
+        # Refuse an ordinary close if the operation ledger is already damaged, so
+        # the mandatory close event could be appended: fail BEFORE committing the
+        # manifest, leaving prior manifest bytes, in-memory state and pending edits
+        # untouched, rather than persisting a closure the ledger cannot record. A
+        # missing or genuinely empty ledger is appendable, so the valid first-close
+        # path is preserved. (This is NOT a blanket "state must wait for logging"
+        # rule — only close pre-checks, because it both persists and then logs.)
+        self.ledger.ensure_appendable()
         prev_closed = self.closed_at
         # Capture the pending-field state so a rejected close restores it exactly:
         # a failed close must not leave ``closed_at`` marked dirty, or a later

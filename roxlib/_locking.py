@@ -104,6 +104,24 @@ def read_text_retry(path: "os.PathLike[str] | str", *, attempts: int = 50, delay
     return None
 
 
+def create_exclusive(path: "os.PathLike[str] | str") -> bool:
+    """Atomically create ``path`` only if it does not already exist.
+
+    Returns ``True`` when this call created the file, ``False`` when it already
+    existed (``O_EXCL`` conflict). Any other failure raises ``OSError``. This is
+    the authoritative existence check for the append path: unlike ``Path.exists``
+    plus a read, a transient false "missing" result cannot slip through, because
+    an existing file always yields the file-exists conflict. Kept here (not in the
+    ledger module) so a test that patches the ledger's ``os`` for an fsync probe
+    does not also intercept this existence check."""
+    try:
+        fd = os.open(os.fspath(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+    except FileExistsError:
+        return False
+    os.close(fd)
+    return True
+
+
 def replace_retry(src: "os.PathLike[str] | str", dst: "os.PathLike[str] | str",
                   *, attempts: int = 50, delay: float = 0.01) -> None:
     """``os.replace`` that tolerates a concurrent reader briefly holding the
