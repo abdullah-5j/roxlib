@@ -19,6 +19,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   explanation), optional extras, upgrade/uninstall, verification and
   troubleshooting. No `sudo pip` or `--break-system-packages` anywhere.
 - `RELEASING.md` updated with the verified TestPyPI + production PyPI process.
+- Corrected wording that overstated requirements: a virtual environment is
+  **recommended, not required** to install or `import roxlib` (it installs into any
+  environment you control), and a production PyPI project name is held but **not an
+  absolute permanent claim** — PyPI can reclaim an inactive name under PEP 541.
 - Added `## [Unreleased]` tracking and valid release links; removed a placeholder
   changelog link.
 

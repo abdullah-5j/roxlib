@@ -3,9 +3,10 @@
 ## Install
 
 roxlib needs **Python 3.9+** (Linux, Windows, macOS). The core engine has **zero
-runtime dependencies**. Install it inside a **virtual environment** (recommended,
-and required to `import roxlib`), or via **pipx** if you only want the CLI. Don't
-install into the system Python.
+runtime dependencies**. Install it inside a **virtual environment** (recommended
+for any use), or via **pipx** if you only want the CLI. A venv isn't strictly
+required — roxlib installs into any environment you control — but it's the safest
+default; avoid installing into the system Python.
 
 ### Recommended: a virtual environment
 

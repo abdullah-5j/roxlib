@@ -53,8 +53,10 @@ This is the single source of truth; the steps below are exactly how 0.7.9 shippe
 ### Registry reservation semantics (important)
 
 - **Production PyPI:** a filename and a version are **never reusable** once
-  uploaded, and the project name is permanently held. Each release needs a new
-  version; a failed/yanked upload still burns that filename.
+  uploaded — each release needs a new version, and a failed/yanked upload still
+  burns that filename. The project name stays registered to the project and is not
+  auto-released, but this is **not an absolute permanent claim**: PyPI can reclaim
+  or transfer an inactive/abandoned name under its PEP 541 name-retention policy.
 - **TestPyPI:** the same no-filename-reuse rule applies **while a release exists**,
   but TestPyPI **periodically prunes** projects and releases, so a name/version
   there is **not a permanent reservation** — treat TestPyPI as disposable and never

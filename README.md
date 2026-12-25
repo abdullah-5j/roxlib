@@ -227,9 +227,11 @@ foresight, the CLI reference, privacy, migrations and troubleshooting.
 ## Install
 
 roxlib needs **Python 3.9+**. The core engine is dependency-free and offline.
-Install it inside a **virtual environment** (recommended for any use, and required
-if you want to `import roxlib`), or via **pipx** if you only want the `rox` CLI.
-Both are shown below — pick one, don't install into the system Python.
+Install it inside a **virtual environment** (recommended for any use), or via
+**pipx** if you only want the `rox` CLI. A venv isn't strictly required — roxlib
+installs into any environment you control — but it's the safest default and avoids
+the PEP 668 `externally-managed-environment` error on Debian/Kali. Both are shown
+below — pick one, and avoid installing into the system Python.
 
 ### Virtual environment (recommended, all platforms)
 
