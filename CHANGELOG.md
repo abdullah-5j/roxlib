@@ -3,6 +3,51 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.7.10] - 2026-12-25
+
+### Changed
+- **Packaging:** adopt the modern SPDX license metadata — `license = "MIT"` plus
+  `license-files = ["LICENSE"]`, build requirement `setuptools>=77.0.3`, and
+  removed the deprecated `License :: OSI Approved :: MIT License` classifier. Wheel
+  and sdist now build with no setuptools license-deprecation warnings and pass
+  `twine check --strict`.
+- **Python 3.14:** added the `Programming Language :: Python :: 3.14` trove
+  classifier now that hosted CI verifies 3.14 compatibility.
+
+### Documentation
+- Comprehensive installation guidance in `README.md` and
+  `docs/getting-started.md`: virtual environments (Windows/Linux/macOS), PEP 668
+  handling for Kali/Debian/Ubuntu, pipx for CLI-only users (with a pipx-vs-venv
+  explanation), optional extras, upgrade/uninstall, verification and
+  troubleshooting. No `sudo pip` or `--break-system-packages` anywhere.
+- `RELEASING.md` updated with the verified TestPyPI + production PyPI process, plus
+  a clarification that "a filename is never reusable" applies per filename — one
+  release still legitimately uploads several distinct files (sdist + wheels).
+- Corrected wording that overstated requirements: a virtual environment is
+  **recommended, not required** to install or `import roxlib` (it installs into any
+  environment you control), and a production PyPI project name is held but **not an
+  absolute permanent claim** — PyPI can reclaim an inactive name under PEP 541.
+- Added `## [Unreleased]` tracking and valid release links; removed a placeholder
+  changelog link.
+
+### Repository
+- Added GitHub issue forms (bug report, feature request), an issue-template
+  `config.yml` routing security reports to private disclosure, and a pull-request
+  template — each warning against submitting credentials, client evidence or
+  confidential engagement data.
+- `SECURITY.md` gained an accurate supported-versions policy and now documents that
+  GitHub private vulnerability reporting is enabled (Security → "Report a
+  vulnerability").
+- CI extended with a distribution-verification job (install from wheel and sdist
+  outside the checkout; import-path, CLI, extras and no-mandatory-deps checks) and a
+  Python 3.14 test leg.
+- Marked `RELEASE_READINESS.md` and `PRODUCTION_RELEASE_CHECKLIST.md` as private
+  local artifacts via `.gitignore`.
+
+_No runtime features, API changes, or new mandatory dependencies._
+
 ## [0.7.9] - 2026-12-25
 
 Three recovery-path fixes driven by an eighth independent suite
@@ -658,4 +703,6 @@ Initial release — Roxlib Foresight, pre-execution detection forecasting.
 - Cloud audit logs and an infrastructure-exposure pillar are roadmap.
 - The score is a relative loudness estimate, not a probability.
 
-[0.1.0]: https://example.com/rox
+[Unreleased]: https://github.com/abdullah-5j/roxlib/compare/v0.7.10...HEAD
+[0.7.10]: https://github.com/abdullah-5j/roxlib/releases/tag/v0.7.10
+[0.7.9]: https://github.com/abdullah-5j/roxlib/releases/tag/v0.7.9

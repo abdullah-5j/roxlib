@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability (private)
+    url: https://github.com/abdullah-5j/roxlib/blob/main/SECURITY.md
+    about: >-
+      Do NOT open a public issue for security vulnerabilities. See SECURITY.md for
+      the private disclosure process. Never include real credentials, client data,
+      or confidential engagement details.
+  - name: Documentation & usage
+    url: https://github.com/abdullah-5j/roxlib#readme
+    about: Read the README and the docs/ guides for installation and usage help.
