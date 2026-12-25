@@ -52,6 +52,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   missing or empty ledger still closes normally. This pre-check is scoped to
   `close()`; other state changes (e.g. emergency stop) are not made to wait on
   successful logging.
+- **Least-privilege file creation.** The operation ledger and the coordination
+  `.lock` file are now created owner-only (`0o600`) on POSIX instead of `0o644`
+  (addresses `py/overly-permissive-file`); the mode is advisory on Windows.
+  Exclusive creation, stable lock identity, existing data and same-user
+  cross-process coordination are unchanged, and pre-existing files are never
+  silently `chmod`-ed.
 
 ### Changed
 - **CLI — ledger errors are handled at the dispatcher boundary.** `rox` commands
