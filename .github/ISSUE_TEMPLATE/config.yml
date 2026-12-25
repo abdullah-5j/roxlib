@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability (private)
+    url: https://github.com/abdullah-5j/roxlib/security/advisories/new
+    about: >-
+      Do NOT open a public issue for security vulnerabilities in roxlib. Use
+      GitHub's private vulnerability reporting. See SECURITY.md. Never include real
+      credentials, client data, or confidential engagement details.
+  - name: Question or usage help
+    url: https://github.com/abdullah-5j/roxlib/discussions
+    about: Ask usage questions here rather than opening a bug issue.

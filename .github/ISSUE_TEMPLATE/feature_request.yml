@@ -1,0 +1,48 @@
+name: Feature request
+description: Suggest an enhancement for roxlib
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        roxlib is **advisory** tooling for **authorized** security work. Proposals
+        should support authorized testing and defensive/purple-team use — not
+        evasion, exploitation, payload generation, or unauthorized access. **Do not
+        include real credentials, client data, or confidential engagement details.**
+  - type: checkboxes
+    id: ack
+    attributes:
+      label: Before you start
+      options:
+        - label: This request fits roxlib's advisory, authorized-use scope (no evasion/exploitation/payloads).
+          required: true
+        - label: My request contains no real credentials, client data, or confidential engagement information.
+          required: true
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / motivation
+      description: What are you trying to do, and what's missing or hard today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What would you like roxlib to do? API/CLI sketch welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+    validations:
+      required: false
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+    validations:
+      required: false

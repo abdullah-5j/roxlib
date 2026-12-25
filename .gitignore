@@ -18,3 +18,8 @@ htmlcov/
 .vscode/
 .idea/
 .DS_Store
+
+# Private local release artifacts (not distributed)
+/RELEASE_READINESS.md
+/PRODUCTION_RELEASE_CHECKLIST.md
+.covjson.json

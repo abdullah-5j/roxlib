@@ -38,3 +38,41 @@ using **PyPI Trusted Publishing (OIDC)** — no API tokens are stored.
 
 **Actions → Release → Run workflow → `testpypi`** builds and publishes to
 TestPyPI without cutting a release.
+
+## Verified process & lessons (from the 0.7.9 release)
+
+The 0.7.9 release went out via TestPyPI rehearsal → production PyPI, both through
+Trusted Publishing. Points worth repeating:
+
+1. **Stabilise on a `review/<version>` branch first.** Push the candidate there and
+   let the full CI matrix (Windows/Linux/macOS + packaging/ruff/mypy/bandit) go
+   green before touching `main`.
+2. **TestPyPI rehearsal.** Add the TestPyPI pending publisher (environment
+   `testpypi`) and a GitHub `testpypi` environment whose deployment-branch policy
+   **includes the review branch**, then dispatch `Release → testpypi` from that
+   branch. Verify by re-hashing the published wheel/sdist against the TestPyPI JSON
+   API and installing into a clean venv from TestPyPI.
+   - A TestPyPI version can be uploaded **only once** — it is permanently reserved.
+3. **Land on `main` via PR** so CodeQL and CI run in the `main` context; merge with
+   a merge commit.
+4. **Production `pypi` environment.** Create it with a **required reviewer**
+   (human approval gate) and, critically, a deployment-branch policy that allows
+   the **tag** (type `tag`, pattern `v*`) — a published Release triggers the
+   workflow on the *tag* ref, so a `main`-only rule blocks it.
+5. **Cut the release.** Annotated tag `vX.Y.Z` at the exact merged commit, push it,
+   create the GitHub Release from that tag. Publishing the Release triggers
+   `publish-pypi`; a reviewer approves the `pypi` deployment in the Actions UI.
+6. **Post-publish verification.** Re-hash the PyPI artifacts against the PyPI JSON
+   API and install `roxlib==X.Y.Z` into a clean venv outside any checkout; confirm
+   `rox --version` and `import roxlib`.
+   - Production and TestPyPI artifacts are built by separate runs, so their hashes
+     differ — compare each against its own registry, not against each other.
+7. **Cleanup.** After merge, the `review/<version>` branch can be deleted; remove
+   its now-stale entry from the `testpypi` environment's branch policy (or use a
+   `review/*` pattern to avoid per-release edits).
+
+### A note for users on PEP 668 systems
+
+Kali/Debian/Ubuntu may reject a bare `pip install roxlib` with
+`externally-managed-environment`. The README documents the supported fixes (venv or
+pipx). **Never** suggest `sudo pip` or `--break-system-packages`.

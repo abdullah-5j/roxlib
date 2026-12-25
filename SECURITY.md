@@ -22,8 +22,24 @@ authorized testing. The authors accept no liability for misuse; it is provided
   executed; YAML is loaded with `yaml.safe_load`.
 - Forecasts are a relative loudness estimate, not a probability or a guarantee.
 
+## Supported versions
+
+roxlib is pre-1.0 and ships from a single active line. Only the **latest released
+version** receives security fixes; a fix is published as a new patch release rather
+than backported to older versions.
+
+| Version | Supported |
+| --- | --- |
+| Latest `0.7.x` release | ✅ |
+| Any older version | ❌ — upgrade to the latest |
+
+This reflects current practice for a pre-1.0 project and is **not** a long-term
+support commitment; the policy may change as the project matures toward 1.0.
+
 ## Reporting a vulnerability
 
-Report security issues **in roxlib itself** privately to the maintainer rather
-than opening a public issue. Please include a description, impact, reproduction
-steps, and any suggested remediation.
+Report security issues **in roxlib itself** privately to the maintainer via
+[GitHub's private vulnerability reporting](https://github.com/abdullah-5j/roxlib/security/advisories/new)
+rather than opening a public issue. Please include a description, impact,
+reproduction steps, and any suggested remediation. Do **not** include real
+credentials, client data, or confidential engagement details in a report.
