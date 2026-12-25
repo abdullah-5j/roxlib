@@ -20,7 +20,7 @@ Enforce scope · forecast detection before you act · keep a tamper-evident reco
 
 ## What it does
 
-You hand Roxlib a *planned* action — an ATT&CK technique id or a modeled command —
+You hand Roxlib a *planned* action an ATT&CK technique id or a modeled command
 and, before you run it, it tells you:
 
 - the **telemetry** that action emits (Sysmon / Windows Security event IDs),
