@@ -5,6 +5,94 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.7.11] - 2026-12-26
+
+### Fixed
+- **Ledger — refuse to append to a damaged chain.** Before each append the ledger
+  now reads and validates the existing chain under the write lock. If the file is
+  unreadable, undecodable, torn (an incomplete final record), malformed, missing
+  required fields, or its hash chain does not hold, the append is **refused** with a
+  clear `LedgerError` and nothing is written. Previously an unreadable/undecodable
+  or malformed file could be mistaken for a new ledger and a fresh chain started on
+  top of it. A missing or genuinely empty file still legitimately starts a chain.
+- **Ledger — never merge two records on one line.** When the final on-disk record is
+  complete but not newline-terminated, the next record is safely delimited with a
+  newline first, so two JSON objects can never share a physical line (which would
+  otherwise make both unreadable). Existing history and line endings are preserved.
+- **Ledger — append is consistent with verification across engagements.** The append
+  path now rejects (with `LedgerError`) a record bound to a *different* non-empty
+  engagement id, the same rule `verify_detailed` enforces, so two handles with
+  different ids can no longer leave the file `INCONSISTENT`. The validation logic is
+  shared between verification and append to keep the two checks from drifting.
+  Absent/unbound ids and authorized same-engagement multi-session writes are
+  unaffected.
+- **Ledger — a transient lookup never starts a second chain.** Existence is now
+  settled under the lock by an *exclusive create* rather than `Path.exists()` plus a
+  single read; a file that already exists is always read positively. An inconclusive
+  read is reconciled rather than trusted: a `None` (transient "missing") read is
+  retried, and an **empty/whitespace** text read is checked against the file's
+  **actual bytes on disk** — only a genuinely empty or whitespace-only file starts a
+  chain, while an empty read of a file whose bytes are non-empty is retried and, if
+  unresolved, refused. A **failed** confirming byte read is treated as inconclusive —
+  never as evidence of emptiness — and so can never justify a restart. So neither a
+  false "missing" lookup nor a transient/failed empty read can write a new first
+  record into an existing ledger. Nothing is truncated, and a refused append
+  preserves prior bytes and in-memory state. The genuinely missing / whitespace-empty
+  / read-error cases are unchanged.
+- **Engagement — a damaged ledger blocks an ordinary close before any manifest
+  change.** `Engagement.close()` now pre-checks that the operation ledger can accept
+  the mandatory close event (`OperationLedger.ensure_appendable()`) *before* it
+  persists the closure. If the ledger is already torn/unreadable/foreign, the close
+  is refused with `LedgerError` and the manifest bytes, in-memory state and pending
+  edits are left untouched (previously the closure was persisted and then an
+  unrecorded close left the engagement closed with no close event). `ensure_appendable`
+  settles existence authoritatively via `stat` (a genuine `FileNotFoundError` means a
+  new engagement with no ledger yet), not a single possibly-false `Path.exists()`, so
+  a transient false "missing" cannot skip validation of an existing torn ledger. A
+  missing or empty ledger still closes normally. This pre-check is scoped to
+  `close()`; other state changes (e.g. emergency stop) are not made to wait on
+  successful logging.
+- **Least-privilege file creation.** The operation ledger and the coordination
+  `.lock` file are now created owner-only (`0o600`) on POSIX instead of `0o644`
+  (addresses `py/overly-permissive-file`); the mode is advisory on Windows.
+  Exclusive creation, stable lock identity, existing data and same-user
+  cross-process coordination are unchanged, and pre-existing files are never
+  silently `chmod`-ed.
+
+### Changed
+- **CLI — ledger errors are handled at the dispatcher boundary.** `rox` commands
+  (e.g. `engagement close`) convert an unconfirmed ledger sync
+  (`LedgerDurabilityError`) into exit code `3`, and any other `LedgerError` (e.g. a
+  pre-existing damaged chain that refuses an append) into exit code `4`, each with
+  concise guidance on stderr pointing at `rox engagement verify` and, where a state
+  change may have persisted, to reconcile — no raw notes, record contents,
+  tracebacks, exception chains, or success text, and structured stdout stays usable.
+  The `LedgerError` message does **not** claim the action was refused or rolled back:
+  a command such as emergency stop persists its state change before logging, so it
+  may already be saved even though the ledger event could not be recorded, and the
+  operator is told to check the saved engagement. The typed Python API exceptions
+  (`.synced`, `.record`, `__cause__`) are unchanged.
+
+### Added
+- **`LedgerDurabilityError`** (subclass of `LedgerError`, exposed via
+  `roxlib.exceptions`). After a completed write and flush, a failed `fsync` is now
+  observable to the caller: `record()` and `record_event()` raise it with
+  `.synced = False`, `.record` set to the written record, and the original `OSError`
+  preserved as `__cause__`. The row is reflected once in memory and both locks are
+  released before the exception is raised; the ledger is never automatically
+  re-appended. The error message carries no raw record contents. This signals
+  *unconfirmed durability* (reopen and reconcile), not that the write was rejected —
+  it does not promise survival across a crash.
+
+### Documentation
+- `README.md` and `docs/engagement.md`: corrected the ledger description to state
+  it is append-only with best-effort `fsync` and a durability signal, and to
+  distinguish it from the atomically-replaced manifest and the
+  atomically-replaced-and-fsynced state stores.
+- `RELEASING.md`: made the deployment-environment ref guidance version-neutral
+  (placeholder `review/X.Y.Z` / `vX.Y.Z`, add-then-remove rotation, no wildcards),
+  preserving the `pypi` required reviewer.
+
 ## [0.7.10] - 2026-12-25
 
 ### Changed

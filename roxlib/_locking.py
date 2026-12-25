@@ -66,7 +66,10 @@ def file_lock(path: str, *, timeout: float = 10.0, stale: float = 30.0) -> Itera
     # liveness is managed by the OS, not a timer.
     del stale
     lock = path + ".lock"
-    fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o644)  # persistent, stable identity
+    # Owner-only on POSIX (least privilege for a private coordination file);
+    # the mode is advisory on Windows. Same stable lock identity and same-user
+    # cross-process coordination as before.
+    fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)  # persistent, stable identity
     start = time.monotonic()
     try:
         while not _try_acquire(fd):
@@ -102,6 +105,26 @@ def read_text_retry(path: "os.PathLike[str] | str", *, attempts: int = 50, delay
     if last is not None:
         raise last
     return None
+
+
+def create_exclusive(path: "os.PathLike[str] | str") -> bool:
+    """Atomically create ``path`` only if it does not already exist.
+
+    Returns ``True`` when this call created the file, ``False`` when it already
+    existed (``O_EXCL`` conflict). Any other failure raises ``OSError``. This is
+    the authoritative existence check for the append path: unlike ``Path.exists``
+    plus a read, a transient false "missing" result cannot slip through, because
+    an existing file always yields the file-exists conflict. Kept here (not in the
+    ledger module) so a test that patches the ledger's ``os`` for an fsync probe
+    does not also intercept this existence check."""
+    try:
+        # Owner-only on POSIX (the ledger may hold sensitive engagement data);
+        # mode is advisory on Windows. Exclusive creation is preserved.
+        fd = os.open(os.fspath(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        return False
+    os.close(fd)
+    return True
 
 
 def replace_retry(src: "os.PathLike[str] | str", dst: "os.PathLike[str] | str",

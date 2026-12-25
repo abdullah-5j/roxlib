@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import List, Optional
 
 from ._logging import new_run_id, setup_logger
+from .exceptions import LedgerDurabilityError, LedgerError
 from .foresight import forecast as do_forecast
 from .foresight.knowledge import load_knowledge
 from .ledger import OperationLedger, forecast_to_html, forecast_to_markdown, navigator_layer
@@ -148,7 +150,42 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = _build_parser().parse_args(argv)
     new_run_id("rox")
     setup_logger()
+    try:
+        return _dispatch(args)
+    except LedgerDurabilityError:
+        # The operation's own state was already persisted (the manifest/store is
+        # written before the ledger logs it); only the final ledger sync was not
+        # confirmed. Report a nonzero result with concise, safe guidance — no raw
+        # notes/record contents, no traceback, and no false rollback claim. The
+        # typed exception is preserved for the Python API; only the CLI boundary
+        # converts it to an exit code. (Checked before the generic LedgerError
+        # below because it is a subclass.)
+        print(
+            "[!] ledger durability unconfirmed: the operation was written and "
+            "flushed, but its final sync could not be confirmed. Any state change "
+            "may already be persisted. Reopen the engagement and reconcile "
+            "(run 'rox engagement verify') before retrying; do not re-run blindly.",
+            file=sys.stderr,
+        )
+        return 3
+    except LedgerError:
+        # The operation ledger could not record the event (e.g. a pre-existing
+        # torn or unreadable chain). Do NOT claim the action itself was refused or
+        # rolled back: some commands (e.g. emergency stop) persist their state
+        # change before logging, so it may already be saved, while others (e.g.
+        # close) guard on this first and change nothing. Report the ledger failure
+        # safely and tell the operator to check the saved engagement and the
+        # ledger. No record contents, no raw exception chain, no success text.
+        print(
+            "[-] ledger error: the operation could not be recorded in the ledger. "
+            "A state change may already have been saved — check the engagement and "
+            "verify the ledger (run 'rox engagement verify') before retrying.",
+            file=sys.stderr,
+        )
+        return 4
 
+
+def _dispatch(args) -> int:
     if args.cmd == "forecast":
         return _cmd_forecast(args)
     if args.cmd == "techniques":

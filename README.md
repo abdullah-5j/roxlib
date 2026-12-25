@@ -71,9 +71,16 @@ eng.verify()                         # the operation ledger's hash chain is inta
 ```
 
 The **Authorization** enforces assets + exclusions + expiry + testing windows +
-an emergency stop, and logs every scope change. The **operation ledger** is
-hash-chained and fsync-durable, so the engagement is a reproducible, tamper-evident
-record. From the CLI:
+an emergency stop, and logs every scope change. The **operation ledger** is an
+append-only, hash-chained JSONL log: appends are serialized by an OS-level lock,
+and the existing chain is validated before each write, so a damaged ledger is
+refused rather than silently continued. Each record is flushed and then `fsync`-ed
+on a best-effort basis; if that final sync cannot be confirmed, the write raises
+`LedgerDurabilityError` — the write and flush returned, so the row may be present,
+but its durability across a crash or device error is unconfirmed. A successful
+`verify` only checks that the readable on-disk contents form an intact chain, so
+the guidance is to reopen and reconcile rather than re-append. The result is a
+reproducible, tamper-evident record. From the CLI:
 
 ```bash
 rox engagement new ./phoenix --name "Project Phoenix" --scope "*.example.com" --exclude vpn.example.com --expires 2026-12-31
